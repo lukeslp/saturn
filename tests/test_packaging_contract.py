@@ -37,8 +37,8 @@ def test_release_launcher_uses_external_commit_venv_and_exact_manifest():
 
 def test_service_runs_launcher_through_atomic_current_link():
     service = (ROOT / "deploy/saturn-viewer.service").read_text()
-    assert "ExecStart=/home/coolhand/projects/saturn/current/scripts/start.sh" in service
-    assert "WorkingDirectory=/home/coolhand/projects/saturn" in service
+    assert "ExecStart=/srv/saturn/current/scripts/start.sh" in service
+    assert "WorkingDirectory=/srv/saturn" in service
 
 
 def test_release_script_uses_fresh_stages_and_atomic_activation():

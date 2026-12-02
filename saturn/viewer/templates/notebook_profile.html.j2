@@ -313,7 +313,6 @@ subprocess.run([
         <div class="cite-label">BibTeX</div>
         <pre class="cite-text" data-copy>{# format below uses concatenation to dodge the trailing-newline trim #}
 {%- raw %}@misc{{% endraw %}saturn-{{ doc.id | replace('_', '-') }}-{{ year }},
-  author       = {Steuber, Luke},
   title        = {Saturn reading: {{ doc.id.replace('-', ' ').replace('_', ' ') }}},
   year         = {{- '{' }}{{ year }}{{- '}' }},
   howpublished = {\url{{ '{' }}{{ view_url }}{{ '}' }}},
@@ -322,7 +321,7 @@ subprocess.run([
       </div>
       <div>
         <div class="cite-label">APA</div>
-        <pre class="cite-text" data-copy>Steuber, L. ({{ year }}). Saturn reading: {{ doc.id.replace('-', ' ').replace('_', ' ') }}. {% if doc.meta.source %}Source: {{ doc.meta.source }}. {% endif %}Profiled with saturn-dissect v{{ doc.raw.saturn_version or '0.2.0' }}{% if prompt_version %} ({{ prompt_version }}, {{ models }}){% endif %}. Retrieved from {{ view_url }}</pre>
+        <pre class="cite-text" data-copy>Saturn reading: {{ doc.id.replace('-', ' ').replace('_', ' ') }}. ({{ year }}). {% if doc.meta.source %}Source: {{ doc.meta.source }}. {% endif %}Profiled with saturn-dissect v{{ doc.raw.saturn_version or '0.2.0' }}{% if prompt_version %} ({{ prompt_version }}, {{ models }}){% endif %}. Retrieved from {{ view_url }}</pre>
       </div>
     </div>
   </section>

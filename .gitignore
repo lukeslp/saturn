@@ -40,6 +40,7 @@ saturn_findings.json
 # Local sample data
 data/
 !tests/fixtures/
+tests/fixtures/bluesky_alt_text_500.jsonl
 .claude/
 .playwright-mcp/
 .worktrees/

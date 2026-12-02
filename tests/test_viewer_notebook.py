@@ -289,8 +289,8 @@ def test_notebook_renders_apa_citation(client):
     resp = client.get("/view/demo?view=notebook")
     body = resp.get_data(as_text=True)
     assert "APA" in body
-    assert "Steuber, L." in body
-    assert "Saturn reading: demo" in body
+    assert "Steuber" not in body
+    assert "Saturn reading: demo. (2026)." in body
 
 
 def test_notebook_citation_marked_as_copyable(client):
@@ -307,3 +307,4 @@ def test_compare_notebook_renders_compare_citation(client):
     body = resp.get_data(as_text=True)
     assert "Saturn compare: curated vs firehose" in body
     assert "@misc{saturn-diff-" in body
+    assert "Steuber" not in body

@@ -1,20 +1,20 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Repository development guidance.
 
 ## What this is
 
-**saturn** (PyPI name: `saturn-dissect`, CLI: `saturn`) is a dataset dissector. Point it at a HuggingFace repo or a local tabular file (CSV, TSV, JSON/JSONL, Parquet, Feather/Arrow, XLSX/XLS/XLSB/ODS, SQLite) and it emits three artifacts from one run: a Rich terminal summary, a self-contained HTML report, and a JSON findings sidecar. The stats pass is free and deterministic; the language-model insight pass (Phase 2) and BERTopic clustering (Phase 3) are opt-in. Primary target dataset: `lukeslp/bluesky-alt-text` (404K rows, profiled in ~46 s).
+**saturn** (PyPI name: `saturn-dissect`, CLI: `saturn`) is a dataset dissector. Point it at a HuggingFace repo or a local tabular file (CSV, TSV, JSON/JSONL, Parquet, Feather/Arrow, XLSX/XLS/XLSB/ODS, SQLite) and it emits three artifacts from one run: a Rich terminal summary, a self-contained HTML report, and a JSON findings sidecar. The stats pass is free and deterministic; the language-model insight pass (Phase 2) is opt-in, and BERTopic clustering (Phase 3) is planned. Primary target dataset: `lukeslp/bluesky-alt-text` (404K rows, profiled in ~46 s).
 
-This directory is an **independent git repo** (remote: `lukeslp/saturn`). It is listed in the parent `projects/` gitignore, so `git status` at the parent shows nothing. Always `cd` here and run git commands locally.
+This directory is an **independent git repo** (remote: `lukeslp/saturn`). Run git commands from this checkout.
 
 ## Commands
 
 ```bash
 # One-time setup
-python3.10 -m venv venv
-source venv/bin/activate
-pip install -e '.[nlp,dev]'
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e '.[dev,web]'
 
 # Full corpus profile
 saturn huggingface lukeslp/bluesky-alt-text
@@ -41,7 +41,7 @@ saturn serve --dir ./findings --port 5043
 pytest                                        # all tests
 pytest tests/test_profilers.py -v             # one file
 pytest tests/test_compare.py::test_name -v    # one test
-SATURN_NO_NETWORK=1 pytest                    # skip HF fixture download, use synthetic
+SATURN_NO_NETWORK=1 HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 pytest  # offline suite
 
 # Language detection upgrade (optional but recommended)
 mkdir -p .cache/saturn
@@ -150,8 +150,7 @@ The `ReportData.to_findings()` contract is the interchange format everything dow
 
 ## Known gotchas
 
-- **System twine is broken** on this box. For PyPI publish, use `~/build-venv/` (Python 3.10 venv with working twine).
-- **Python 3.10 required.** No 3.11/3.12 support on this server.
+- **Python 3.10 or later is required** by `pyproject.toml`. CI tests Python 3.10 and 3.11.
 - **HF bulk load sometimes fails** with `DatasetGenerationError` on datasets whose shards disagree on schema. The streaming fallback in `HFAdapter._load_dataframe_via_stream` recovers most of these but caps at 500K rows.
 - **Saturn outputs are gitignored** at the repo level (`saturn_report.html`, `saturn_findings.json`, `*.saturn.{html,json}`). Generated reports never get committed accidentally.
 - **`--llm` needs the `[llm]` extra.** Provider keys come from standard environment variables; no private source tree is required.

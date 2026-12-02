@@ -4,7 +4,7 @@
 set -euo pipefail
 
 COMMIT="${1:?usage: deploy-release.sh COMMIT [DEPLOY_ROOT] [REPO]}"
-DEPLOY_ROOT="${2:-/home/coolhand/projects/saturn}"
+DEPLOY_ROOT="${2:-/srv/saturn}"
 REPO="${3:-$(pwd)}"
 COMMIT="$(git -C "$REPO" rev-parse --verify "$COMMIT^{commit}")"
 RELEASES="$DEPLOY_ROOT/releases"

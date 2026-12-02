@@ -161,7 +161,7 @@ citation-renamer.
 ### Task 11: Deployment and end-to-end verification
 
 - Run complete Saturn and Citewrite test/build suites.
-- Deploy the reviewed Saturn release to drummer with backup/health rollback.
+- Deploy the reviewed Saturn release to the deployment host with backup/health rollback.
 - Smoke profile/compare/helper jobs and `dr.eamer.dev/saturn/`.
 - Verify the Citewrite collection-analysis vertical slice against golden and
   real local collections.

@@ -4,11 +4,11 @@
 
 **Goal:** Add an opt-in `--llm` flag to `saturn analyze` and `saturn compare` that turns the deterministic findings into narrated, cross-critiqued insights via two or more language models, without ever breaking the free-and-deterministic default output.
 
-**Architecture:** A new `saturn/llm.py` module wraps `~/shared/llm_providers.ProviderFactory`. It takes the already-assembled `ReportData` (or `CompareReport`) and emits `list[Insight]` — a dataclass with per-column / per-dataset narratives plus a second-model critique (the "catfish"). Insights are appended to the JSON findings and rendered in a new HTML section. The deterministic stats pass remains untouched; LLMs only ever see aggregated per-column stats, never raw user rows.
+**Architecture:** A new `saturn/llm.py` module wraps `llm_providers.ProviderFactory`. It takes the already-assembled `ReportData` (or `CompareReport`) and emits `list[Insight]`, a dataclass with per-column / per-dataset narratives plus a second-model critique (the "catfish"). Insights are appended to the JSON findings and rendered in a new HTML section. The deterministic stats pass remains untouched; LLMs only ever see aggregated per-column stats, never raw user rows.
 
 **Tech Stack:**
-- `~/shared/llm_providers.ProviderFactory` (sole LLM gateway — no direct `anthropic`/`openai` imports anywhere)
-- `~/shared/config.ConfigManager` for API keys (fallback: env vars from `.env.example`)
+- `llm_providers.ProviderFactory` (sole LLM gateway; no direct `anthropic`/`openai` imports anywhere)
+- `config.ConfigManager` for API keys (fallback: env vars from `.env.example`)
 - Dataclasses (matches saturn's existing shape)
 - Jinja2 (existing)
 - pytest with recorded fixtures (no live network in CI)
@@ -20,16 +20,16 @@
 - [ ] **Step P1: Create a worktree (if not already in one)**
 
 ```bash
-cd /home/coolhand/projects/saturn/saturn
+cd /path/to/saturn
 git status   # must be clean
 git checkout -b phase2-llm-insight
 ```
 
-- [ ] **Step P2: Confirm PYTHONPATH includes `~/shared`**
+- [ ] **Step P2: Confirm PYTHONPATH includes `/path/to/provider-helpers`**
 
 ```bash
 source venv/bin/activate
-export PYTHONPATH=/home/coolhand/shared:$PYTHONPATH
+export PYTHONPATH=/path/to/provider-helpers:$PYTHONPATH
 python -c "from llm_providers import ProviderFactory, Message; print(ProviderFactory.list_providers())"
 ```
 Expected: a list containing `anthropic`, `openai`, `groq`, etc.
@@ -488,7 +488,7 @@ git commit -m "feat: deterministic prompt builders for saturn-insight-v1"
 - Create: `saturn/llm/gateway.py`
 - Test: `tests/test_llm_gateway.py`
 
-**Why a gateway:** the factory is opinionated (env vars, caching, complexity routing). Saturn only needs: `(provider_spec, system, user) → (content, usage)`. Isolating that surface lets the rest of saturn not know about `~/shared`.
+**Why a gateway:** the factory is opinionated (env vars, caching, complexity routing). Saturn only needs: `(provider_spec, system, user) → (content, usage)`. Isolating that surface lets the rest of saturn not know about `/path/to/provider-helpers`.
 
 - [ ] **Step 4.1: Write the failing test**
 
@@ -1099,8 +1099,7 @@ def load_api_keys(providers: list[str]) -> dict[str, str]:
             key = os.environ.get(env_name) or None
         if not key:
             raise MissingKeyError(
-                f"no API key for provider {p!r} (set {_ENV_VAR.get(p, p.upper()+'_API_KEY')} "
-                f"or add to ~/documentation/API_KEYS.md)"
+                f"no API key for provider {p!r} (set {_ENV_VAR.get(p, p.upper()+'_API_KEY')})"
             )
         resolved[p] = key
     return resolved

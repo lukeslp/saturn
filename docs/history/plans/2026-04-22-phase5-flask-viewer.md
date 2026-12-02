@@ -20,7 +20,7 @@
 - [ ] **Step P1: Create worktree**
 
 ```bash
-cd /home/coolhand/projects/saturn/saturn
+cd /path/to/saturn
 git status   # clean
 git checkout -b phase5-flask-viewer
 ```
@@ -917,12 +917,12 @@ git commit -m "test: viewer wcag 2.2 aa structural guards"
 
 ## 1. Register with `sm`
 
-Append to `~/service_manager.py` `SERVICES` dict:
+Append to `/path/to/service_manager.py` `SERVICES` dict:
 
     'saturn-viewer': {
         'name': 'Saturn Viewer',
-        'script': '/home/coolhand/projects/saturn/saturn/scripts/start.sh',
-        'working_dir': '/home/coolhand/projects/saturn/saturn',
+        'script': '/path/to/saturn/scripts/start.sh',
+        'working_dir': '/path/to/saturn',
         'port': 5043,
         'health_endpoint': 'http://localhost:5043/health',
         'start_timeout': 15,
@@ -934,10 +934,10 @@ Append to `~/service_manager.py` `SERVICES` dict:
     #!/usr/bin/env bash
     set -euo pipefail
     source venv/bin/activate
-    export PYTHONPATH=/home/coolhand/shared:$PYTHONPATH
+    export PYTHONPATH=/path/to/provider-helpers:$PYTHONPATH
     exec gunicorn --bind 127.0.0.1:5043 \
                   --workers 2 --threads 4 \
-                  'saturn.viewer.app:create_app(findings_dir="/home/coolhand/saturn-findings")'
+                  'saturn.viewer.app:create_app(findings_dir="/srv/saturn/findings")'
 
 Make executable: `chmod +x scripts/start.sh`. Then `pip install -e '.[web]' gunicorn`.
 
@@ -977,7 +977,7 @@ git commit -m "docs: deploy saturn viewer on dr.eamer.dev (sm + caddy)"
 
 ```bash
 source venv/bin/activate
-export PYTHONPATH=/home/coolhand/shared:$PYTHONPATH
+export PYTHONPATH=/path/to/provider-helpers:$PYTHONPATH
 saturn analyze tests/fixtures/tiny.csv --findings /tmp/saturn-live/demo.json --out /tmp/saturn-live/demo.html
 mkdir -p /tmp/saturn-live
 saturn serve --dir /tmp/saturn-live --port 5043

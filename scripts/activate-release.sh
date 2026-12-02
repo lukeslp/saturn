@@ -4,6 +4,6 @@
 set -euo pipefail
 
 COMMIT="${1:?usage: activate-release.sh COMMIT [DEPLOY_ROOT]}"
-DEPLOY_ROOT="${2:-/home/coolhand/projects/saturn}"
+DEPLOY_ROOT="${2:-/srv/saturn}"
 python3 "$DEPLOY_ROOT/releases/$COMMIT/saturn/deployment.py" \
     activate "$COMMIT" "$DEPLOY_ROOT"

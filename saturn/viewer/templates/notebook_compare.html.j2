@@ -209,7 +209,6 @@ subprocess.run([
       <div>
         <div class="cite-label">BibTeX</div>
         <pre class="cite-text" data-copy>{%- raw %}@misc{{% endraw %}saturn-{{ doc.id | replace('_', '-') }}-{{ year }},
-  author       = {Steuber, Luke},
   title        = {Saturn compare: {{ doc.a_label }} vs {{ doc.b_label }}},
   year         = {{- '{' }}{{ year }}{{- '}' }},
   howpublished = {\url{{ '{' }}{{ view_url }}{{ '}' }}},
@@ -218,7 +217,7 @@ subprocess.run([
       </div>
       <div>
         <div class="cite-label">APA</div>
-        <pre class="cite-text" data-copy>Steuber, L. ({{ year }}). Saturn compare: {{ doc.a_label }} vs {{ doc.b_label }}. Profiled with saturn-dissect v{{ doc.raw.saturn_version or '0.2.0' }}{% if prompt_version %} ({{ prompt_version }}, {{ models }}){% endif %}. Retrieved from {{ view_url }}</pre>
+        <pre class="cite-text" data-copy>Saturn compare: {{ doc.a_label }} vs {{ doc.b_label }}. ({{ year }}). Profiled with saturn-dissect v{{ doc.raw.saturn_version or '0.2.0' }}{% if prompt_version %} ({{ prompt_version }}, {{ models }}){% endif %}. Retrieved from {{ view_url }}</pre>
       </div>
     </div>
   </section>

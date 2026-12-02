@@ -1,12 +1,12 @@
 """API key resolution.
 
 Priority order:
-1. `shared.config.ConfigManager` if importable (server/personal use)
+1. `config.ConfigManager` if importable (optional integration)
 2. Environment variables (`ANTHROPIC_API_KEY`, etc.)
 3. Fail with `MissingKeyError` naming the env var expected
 
 The fallback path is what `.env.example` documents for users who do not have
-the shared config helper on PYTHONPATH.
+the optional config helper on PYTHONPATH.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ class MissingKeyError(RuntimeError):
 
 
 def _from_config_manager(provider: str) -> str | None:
-    # Public-viewer subprocesses set this to bypass the shared key store and
+    # Public-viewer subprocesses set this to bypass ConfigManager and
     # only honor explicitly-supplied env vars. See viewer/runner.py.
     if os.environ.get("SATURN_LLM_DISABLE_CONFIG_MANAGER") == "1":
         return None
@@ -63,8 +63,7 @@ def load_api_keys(providers: list[str]) -> dict[str, str]:
         if not key:
             expected = _ENV_VAR.get(p, f"{p.upper()}_API_KEY")
             raise MissingKeyError(
-                f"no API key for provider {p!r} (set {expected} or add to "
-                f"~/documentation/API_KEYS.md)"
+                f"no API key for provider {p!r} (set {expected})"
             )
         resolved[p] = key
     return resolved

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Saturn viewer launcher for dr.eamer.dev (managed service, port 5043).
 #
-# Reads findings JSON files out of /home/coolhand/saturn-findings/.
+# Reads findings JSON files from SATURN_FINDINGS_DIR (default: /srv/saturn/findings).
 # Source and virtual environments are immutable, commit-addressed releases.
 
 set -euo pipefail
@@ -9,8 +9,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -P "$(dirname "$0")" && pwd)"
 APP_DIR="$(cd -P "$SCRIPT_DIR/.." && pwd)"
 DEPLOY_ROOT="${SATURN_DEPLOY_ROOT:-$(dirname "$(dirname "$APP_DIR")")}"
-FINDINGS_DIR="${SATURN_FINDINGS_DIR:-/home/coolhand/saturn-findings}"
-LEGACY_ARCHIVE_DIR="${SATURN_LEGACY_ARCHIVE_DIR:-/home/coolhand/www/dr.eamer.dev/saturn/view}"
+FINDINGS_DIR="${SATURN_FINDINGS_DIR:-/srv/saturn/findings}"
+LEGACY_ARCHIVE_DIR="${SATURN_LEGACY_ARCHIVE_DIR:-/srv/saturn/archive}"
 PORT="${SATURN_PORT:-5043}"
 HOST="${SATURN_HOST:-127.0.0.1}"
 # Single worker so background job state (runner._JOBS) is shared across

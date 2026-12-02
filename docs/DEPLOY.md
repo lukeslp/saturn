@@ -22,11 +22,14 @@ open http://127.0.0.1:5043
 
 ### 1. Service registration
 
-Run the viewer as the unprivileged `coolhand` user on loopback port 5043. Install `deploy/saturn-viewer.service`; its stable paths are:
+Run the viewer as the unprivileged `saturn` user on loopback port 5043.
+The paths below are generic examples. Configure the service account, paths,
+and environment file for your host before installing
+`deploy/saturn-viewer.service`; its example paths are:
 
 ```text
-working directory: /home/coolhand/projects/saturn
-command: /home/coolhand/projects/saturn/current/scripts/start.sh
+working directory: /srv/saturn
+command: /srv/saturn/current/scripts/start.sh
 health check: http://localhost:5043/health
 ```
 
@@ -48,7 +51,7 @@ exec "$VENV_DIR/bin/python" -m gunicorn \
     "saturn.viewer.app:create_app(findings_dir='${FINDINGS_DIR}')"
 ```
 
-Environment knobs: `OPENAI_API_KEY`, `SATURN_DEFAULT_LLM`, `SATURN_FINDINGS_DIR`, `SATURN_PORT`, `SATURN_HOST`, `SATURN_WORKERS`, `SATURN_THREADS`, and `SATURN_DEPLOY_ROOT`. Defaults: `openai:gpt-5.6-luna`, `/home/coolhand/saturn-findings`, `5043`, `127.0.0.1`, `1`, `8`, and the parent of `releases/`. The launcher sets `SATURN_DEPLOY_MANIFEST` to the exact active release manifest. `OPENAI_API_KEY` has no default and must be explicitly injected for the default public model workflow. Keep one worker while background job state is process-local; the eight request threads serve reads and job polling while work runs in the bounded executor.
+Environment knobs: `OPENAI_API_KEY`, `SATURN_DEFAULT_LLM`, `SATURN_FINDINGS_DIR`, `SATURN_PORT`, `SATURN_HOST`, `SATURN_WORKERS`, `SATURN_THREADS`, and `SATURN_DEPLOY_ROOT`. Defaults: `openai:gpt-5.6-luna`, `/srv/saturn/findings`, `5043`, `127.0.0.1`, `1`, `8`, and the parent of `releases/`. The launcher sets `SATURN_DEPLOY_MANIFEST` to the exact active release manifest. `OPENAI_API_KEY` has no default and must be explicitly injected for the default public model workflow. Keep one worker while background job state is process-local; the eight request threads serve reads and job polling while work runs in the bounded executor.
 
 ### 3. Deploy one reviewed commit
 
@@ -57,7 +60,7 @@ Deploy from an explicit commit, not from a mutable working tree. The release scr
 ```bash
 git fetch origin
 COMMIT="$(git rev-parse origin/main)"
-scripts/deploy-release.sh "$COMMIT" /home/coolhand/projects/saturn "$PWD"
+scripts/deploy-release.sh "$COMMIT" /srv/saturn "$PWD"
 sudo systemctl restart saturn-viewer
 ```
 
@@ -66,13 +69,13 @@ The record command refuses reused staging, missing or changed tracked files, ext
 Rollback does not rebuild or mutate either release. Atomically point `current` at a previously verified release and restart:
 
 ```bash
-scripts/activate-release.sh PREVIOUS_FULL_COMMIT /home/coolhand/projects/saturn
+scripts/activate-release.sh PREVIOUS_FULL_COMMIT /srv/saturn
 sudo systemctl restart saturn-viewer
 ```
 
 ### 4. Findings directory
 
-`/home/coolhand/saturn-findings/` is the source for current readings. Drop any `*.json` file saturn produces (profile or compare) into it and the index picks it up on the next request. The matching `*.html` file can live alongside the JSON but the viewer doesn't need it.
+`/srv/saturn/findings/` is the source for current readings. Drop any `*.json` file saturn produces (profile or compare) into it and the index picks it up on the next request. The matching `*.html` file can live alongside the JSON but the viewer doesn't need it.
 
 The deployment also sets `SATURN_LEGACY_ARCHIVE_DIR` to the preserved historical
 artifact directory. Only complete, top-level `<safe-id>.html` and `<safe-id>.ipynb`
@@ -87,8 +90,8 @@ Data flow:
 
 ```
 saturn analyze <source> \
-    --out     ~/saturn-findings/<name>.html \
-    --findings ~/saturn-findings/<name>.json
+    --out     /srv/saturn/findings/<name>.html \
+    --findings /srv/saturn/findings/<name>.json
 ```
 
 Then refresh the viewer in the browser. No restart needed. The index sorts newest-first by mtime.

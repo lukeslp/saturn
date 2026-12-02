@@ -29,7 +29,7 @@ curated pattern corpus; Citewrite does not execute its arbitrary pages.
 ## Delivery sequence
 
 1. Repair Saturn correctness, serialization, ingestion, job retention, and
-   packaging; deploy the repaired test instance to drummer.
+   packaging; deploy the repaired test instance to the deployment host.
 2. Extract a dependency-light `saturn.core` with findings contract version 1
    and a machine helper interface.
 3. Add Citewrite research projects and collection-metadata analysis.
