@@ -223,6 +223,7 @@ def profile_dataframe(
                     column=column,
                     kind=kind or "unknown",
                     n=df.height,
+                    n_null=s.null_count(),
                     alerts=[Alert("info", "skipped", f"no profiler for kind={kind}")],
                 )
             )
@@ -640,6 +641,7 @@ def profile_columns(
                     column=column,
                     kind=kind or "unknown",
                     n=len(sample),
+                    n_null=sum(value is None for value in values),
                     alerts=[Alert("info", "skipped", f"no profiler for kind={kind}")],
                 )
             )
