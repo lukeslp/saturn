@@ -190,7 +190,7 @@ def _emit_outputs(
     console.print(f"[green]✓[/] HTML report: [bold]{out_path}[/]")
     if open_browser:
         import webbrowser
-        webbrowser.open(out_path.as_uri())
+        webbrowser.open(out_path.resolve().as_uri())
 
 
 def _run(
