@@ -282,7 +282,7 @@ def _run(
     _print_summary(schema.columns, results, effective_count)
 
     _maybe_run_insights(
-        data, llm_spec, redact_values=_redact_values(no_evidence_values),
+        data, llm_spec, redact_values=bool(llm_spec) and _redact_values(no_evidence_values),
         max_columns=llm_max_columns, skip_null_rate=llm_skip_null_rate,
     )
 
@@ -464,10 +464,11 @@ def compare(
                 f"column {by!r} needs at least two distinct values to compare"
             )
         (la, df_left), (lb, df_right) = partitions[0], partitions[1]
+        redact_values = _redact_values(False)
         if label_a is None:
-            label_a = str(la)
+            label_a = "slice A" if redact_values else str(la)
         if label_b is None:
-            label_b = str(lb)
+            label_b = "slice B" if redact_values else str(lb)
         df_a, df_b = df_left, df_right
         source_b_resolved = f"{adapter_a.source}[{by}={lb}]"
         source_a_resolved = f"{adapter_a.source}[{by}={la}]"
