@@ -553,9 +553,8 @@ class FileAdapter(SourceAdapter):
         return self._sheet_names
 
     def _duckdb_records(self, frame) -> list[dict[str, Any]]:
-        if self.path.suffix.lower() in self._SQLITE_EXTENSIONS:
-            # DuckDB's Pandas export can represent SQL NULL as NaN, even in text.
-            frame = frame.astype(object).where(frame.notna(), None)
+        # DuckDB's Pandas export can represent SQL NULL as NaN, even in text.
+        frame = frame.astype(object).where(frame.notna(), None)
         return frame.to_dict("records")
 
     def schema(self) -> Schema:
