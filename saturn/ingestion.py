@@ -346,6 +346,12 @@ class HFAdapter(SourceAdapter):
 # ---------- local files ------------------------------------------------------
 
 
+def _fetch_arrow_table(connection):
+    if hasattr(connection, "to_arrow_table"):
+        return connection.to_arrow_table()
+    return connection.fetch_arrow_table()
+
+
 class FileAdapter(SourceAdapter):
     """Scan a local CSV/JSONL/Parquet/SQLite file.
 
@@ -600,11 +606,11 @@ class FileAdapter(SourceAdapter):
                         df = pl.DataFrame(raw, infer_schema_length=None)
                 else:
                     # SQLite (and fallback): go through DuckDB's arrow export
-                    tbl = self._conn().execute(self._scan_sql()).fetch_arrow_table()
+                    tbl = _fetch_arrow_table(self._conn().execute(self._scan_sql()))
                     df = _ensure_frame(pl.from_arrow(tbl))
             except Exception:
                 # last-ditch: DuckDB can read almost anything we haven't caught
-                tbl = self._conn().execute(self._scan_sql()).fetch_arrow_table()
+                tbl = _fetch_arrow_table(self._conn().execute(self._scan_sql()))
                 df = _ensure_frame(pl.from_arrow(tbl))
 
         limits = (
