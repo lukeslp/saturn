@@ -119,8 +119,9 @@ class CompareReport:
         """Return the stable cross-language contract without changing legacy JSON."""
         from . import __version__
         from .core import migrate_legacy, validate_contract
+        from .core.serialization import _json_normalize
 
-        payload = migrate_legacy({"saturn_version": __version__, **self.to_dict()})
+        payload = _json_normalize(migrate_legacy({"saturn_version": __version__, **self.to_dict()}))
         validate_contract(payload)
         return payload
 

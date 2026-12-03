@@ -10,6 +10,14 @@ from .contract import ContractValidationError, validate_contract
 from .migration import migrate_legacy
 
 
+def _json_normalize(value: Any) -> Any:
+    """Convert profiler tuples/scalars to the language-neutral JSON value model."""
+    try:
+        return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
+    except (TypeError, ValueError) as exc:
+        raise ContractValidationError(str(exc)) from exc
+
+
 def dumps(payload: Mapping[str, Any], *, indent: int | None = None) -> str:
     validate_contract(payload)
     try:

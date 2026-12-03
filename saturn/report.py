@@ -126,8 +126,9 @@ class ReportData:
     def to_contract_v1(self) -> dict[str, Any]:
         """Return the stable cross-language contract without changing legacy JSON."""
         from .core import migrate_legacy, validate_contract
+        from .core.serialization import _json_normalize
 
-        payload = migrate_legacy(self.to_findings())
+        payload = _json_normalize(migrate_legacy(self.to_findings()))
         validate_contract(payload)
         return payload
 
