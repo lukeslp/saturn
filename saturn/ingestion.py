@@ -72,18 +72,21 @@ def _infer_schema_from_sample(sample: list[dict[str, Any]]) -> Schema:
     """Short-text + low-cardinality gets promoted to categorical."""
     counts: dict[str, dict[str, int]] = {}
     values: dict[str, set[Any]] = {}
+    nested: set[str] = set()
     for row in sample:
         for col, val in row.items():
             t = _coarse_type(val)
             counts.setdefault(col, {}).setdefault(t, 0)
             counts[col][t] += 1
-            if val is not None and len(values.setdefault(col, set())) < 200:
+            if isinstance(val, (list, dict)):
+                nested.add(col)
+            elif val is not None and len(values.setdefault(col, set())) < 200:
                 values[col].add(val)
 
     schema = Schema()
     for col, type_counts in counts.items():
         type_counts.pop("unknown", None)
-        if not type_counts:
+        if not type_counts or col in nested:
             schema.columns[col] = "unknown"
             continue
         primary = max(type_counts.items(), key=lambda kv: kv[1])[0]
