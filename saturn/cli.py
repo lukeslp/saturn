@@ -40,28 +40,34 @@ except ImportError:  # [web] extra not installed
     create_app = None
     VIEWER_DEFAULT_PORT = 5043
 
-try:
-    from .llm.engine import _record_error, run_compare_insights, run_insights
-    from .llm.gateway import parse_provider_spec
-    from .llm.keys import MissingKeyError, load_api_keys
-    _LLM_AVAILABLE = True
-except ImportError:  # [llm] extra not installed
-    run_insights = None
-    run_compare_insights = None
-    parse_provider_spec = None
-    load_api_keys = None
 
-    class MissingKeyError(RuntimeError):  # type: ignore[no-redef]
-        pass
+def run_insights(*args, **kwargs):
+    from .llm.engine import run_insights
 
-    _LLM_AVAILABLE = False
+    return run_insights(*args, **kwargs)
+
+
+def run_compare_insights(*args, **kwargs):
+    from .llm.engine import run_compare_insights
+
+    return run_compare_insights(*args, **kwargs)
+
+
+def load_api_keys(providers):
+    from .llm.keys import load_api_keys
+
+    return load_api_keys(providers)
 
 
 def _resolve_llm(llm_spec: list[str] | None, report):
     """Return (specs, api_keys) or None if the pass should be skipped (with a message)."""
     if not llm_spec:
         return None
-    if not _LLM_AVAILABLE:
+    try:
+        from .llm.engine import _record_error
+        from .llm.gateway import parse_provider_spec
+        from .llm.keys import MissingKeyError
+    except ImportError:  # [llm] extra not installed
         console.print(
             "[red]--llm requires the llm extra: pip install 'saturn-dissect[llm]'[/]"
         )
