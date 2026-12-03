@@ -12,6 +12,7 @@ from typing import Any, Literal, TypedDict
 from . import __version__
 from .compare import compare_dataframes
 from .core import dumps, migrate_legacy, validate_contract
+from .core.serialization import _json_normalize
 from .ingestion import _schema_from_dataframe
 from .profilers import profile_dataframe
 
@@ -118,11 +119,6 @@ def _load(path: Path, format: str):
         raise
     except Exception as exc:
         raise HelperError("input_read_failed", f"could not read {path.name}: {exc}") from exc
-
-
-def _json_normalize(value: Any) -> Any:
-    """Convert profiler tuples/scalars to the language-neutral JSON value model."""
-    return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
 
 
 def profile_artifact(frame, *, descriptor: InputDescriptor,

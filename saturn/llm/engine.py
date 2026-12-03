@@ -10,6 +10,8 @@ pass.
 
 from __future__ import annotations
 
+import os
+import re
 from typing import Mapping
 
 from ..insights import Critique, Insight, InsightBundle
@@ -18,6 +20,7 @@ from ..report import ReportData
 from .compare_evidence import compare_column_evidence, compare_dataset_evidence
 from .evidence import column_evidence, dataset_evidence
 from .gateway import ProviderSpec, call_provider
+from .keys import _ENV_VAR
 from .parsing import (
     extract_json,
     parse_critique_payload,
@@ -37,9 +40,23 @@ def _merge_usage(total: dict[str, int], usage: Mapping[str, int]) -> None:
         total[k] = total.get(k, 0) + int(v)
 
 
+def _redact_credentials(message: str) -> str:
+    names = (
+        *_ENV_VAR.values(), "GOOGLE_API_KEY", "PALM_API_KEY", "VERTEXAI_CREDENTIALS",
+        "GOOGLE_APPLICATION_CREDENTIALS", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_IDENTITY_TOKEN",
+        "ANTHROPIC_IDENTITY_TOKEN_FILE", "CO_API_KEY", "HUGGINGFACE_API_KEY",
+        "HUGGING_FACE_HUB_TOKEN", "MISTRAL_AZURE_API_KEY", "OLLAMA_API_KEY", "PERPLEXITYAI_API_KEY",
+    )
+    values = {value for name in names if (value := os.environ.get(name))}
+    if not values:
+        return message
+    pattern = "|".join(re.escape(value) for value in sorted(values, key=len, reverse=True))
+    return re.sub(pattern, "[redacted]", message)
+
+
 def _record_error(bundle: InsightBundle, where: str, exc: Exception) -> None:
     bundle.errors.append(
-        {"where": where, "type": type(exc).__name__, "message": str(exc)}
+        {"where": where, "type": type(exc).__name__, "message": _redact_credentials(str(exc))}
     )
 
 

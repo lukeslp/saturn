@@ -68,6 +68,7 @@
       {% for p in ["anthropic", "openai", "groq", "gemini", "mistral", "cohere", "xai", "perplexity", "huggingface", "ollama"] %}
         <option value="{{ default_provider if p == default_provider_name else p }}"{% if p == default_provider_name %} selected{% endif %}>{{ p }}{% if p == "ollama" %} (local){% endif %}</option>
       {% endfor %}
+      <option value=""{% if not default_provider %} selected{% endif %}>no model (stats only)</option>
     </select>
     <label for="{{ prefix }}-key">API key</label>
     <input type="password" id="{{ prefix }}-key" name="api_key" autocomplete="off" placeholder="sk-… (leave empty for ollama localhost)">

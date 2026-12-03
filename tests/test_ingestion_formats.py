@@ -188,7 +188,9 @@ def test_file_path_with_apostrophe_is_a_valid_duckdb_literal(tmp_path):
     path.write_text("id,label\n1,alpha\n2,beta\n")
 
     adapter = FileAdapter(path)
-    df = adapter._conn().execute(adapter._scan_sql()).fetch_arrow_table()
+    result = adapter._conn().execute(adapter._scan_sql())
+    to_arrow_table = getattr(result, "to_arrow_table", None) or result.fetch_arrow_table
+    df = to_arrow_table()
 
     assert df.num_rows == 2
     assert df.column("label").to_pylist() == ["alpha", "beta"]

@@ -302,6 +302,7 @@ def backfill_insights(
 
     # Lazy imports so the viewer can boot without the optional [llm] extra.
     from ..llm.engine import run_compare_insights, run_insights
+    from ..llm.evidence import redact_values_from_env
     from ..llm.gateway import parse_provider_spec
     from ..llm.keys import MissingKeyError, load_api_keys
     from ..report import ReportData, _atomic_write_text
@@ -361,7 +362,9 @@ def backfill_insights(
     else:
         _set(job_id, message=f"running insight pass ({spec.label()})")
         data = ReportData.from_findings(payload)
-        bundle = run_insights(data, specs=[spec], api_keys=keys)
+        bundle = run_insights(
+            data, specs=[spec], api_keys=keys, redact_values=redact_values_from_env(),
+        )
         data.insight_bundle = bundle
         out = data.to_findings()
 

@@ -119,8 +119,9 @@ class CompareReport:
         """Return the stable cross-language contract without changing legacy JSON."""
         from . import __version__
         from .core import migrate_legacy, validate_contract
+        from .core.serialization import _json_normalize
 
-        payload = migrate_legacy({"saturn_version": __version__, **self.to_dict()})
+        payload = _json_normalize(migrate_legacy({"saturn_version": __version__, **self.to_dict()}))
         validate_contract(payload)
         return payload
 
@@ -403,7 +404,7 @@ def split_dataframe(
 ) -> list[tuple[str, "pl.DataFrame"]]:
     """Partition a polars frame by a column value.
 
-    If `values` is None, pick the two most frequent distinct values — that's
+    If `values` is None, pick the two most frequent non-null values — that's
     the common case for a curated/firehose-style column.
     """
     import polars as pl
@@ -412,12 +413,12 @@ def split_dataframe(
         raise ValueError(f"Column {column!r} not present in dataset")
 
     if values is None:
-        vc = df[column].value_counts(sort=True).head(2)
-        count_col = "count" if "count" in vc.columns else vc.columns[-1]
-        values = [str(row[0]) for row in vc.iter_rows()]
-        if len(values) < 2:
+        vc = df[column].drop_nulls().rename("value").value_counts(sort=True).head(2)
+        selected = vc["value"].to_list()
+        if len(selected) < 2:
             raise ValueError(
-                f"Column {column!r} has only {len(values)} distinct value(s); cannot compare"
+                f"Column {column!r} has only {len(selected)} distinct value(s); cannot compare"
             )
+        return [(str(v), df.filter(pl.col(column) == v)) for v in selected]
 
     return [(v, df.filter(pl.col(column).cast(pl.Utf8) == v)) for v in values]
