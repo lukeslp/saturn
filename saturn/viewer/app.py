@@ -117,6 +117,7 @@ def _resolve_llm_request(app, form, *, allow_no_llm: bool = True) -> tuple[str |
 
     Order of precedence:
     - If the form ticked `no_llm=1` (and allow_no_llm), return (None, None).
+    - If the form submitted an empty provider, return (None, None).
     - If the form supplied an `api_key`, use it with the requested or default
       provider. The server's keys are NOT consulted.
     - Otherwise fall through to whatever provider+key resolution the runner
@@ -132,7 +133,10 @@ def _resolve_llm_request(app, form, *, allow_no_llm: bool = True) -> tuple[str |
     """
     if allow_no_llm and form.get("no_llm") == "1":
         return None, None
-    provider = (form.get("llm") or app.config["SATURN_DEFAULT_LLM"] or "").strip() or None
+    requested = form.get("llm")
+    if requested is not None and not requested.strip():
+        return None, None
+    provider = (requested or app.config["SATURN_DEFAULT_LLM"] or "").strip() or None
     api_key = (form.get("api_key") or "").strip() or None
     if api_key and not provider:
         # User pasted a key but no provider and the configured default is blank.
