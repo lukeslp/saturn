@@ -49,7 +49,7 @@ def render_notes(path: Path) -> str | None:
         return None
     try:
         raw = path.read_text(encoding="utf-8").strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     if not raw:
         return None
