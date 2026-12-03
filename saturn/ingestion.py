@@ -162,9 +162,8 @@ class HFAdapter(SourceAdapter):
     then converts to polars. That is dramatically faster than streaming one row
     at a time when the whole corpus fits on disk.
 
-    If the requested split does not exist for the dataset, every available
-    split is loaded and concatenated — a deliberate default for a tool whose
-    job is to profile the whole thing.
+    When no split is requested, every available split is loaded and
+    concatenated. An explicitly requested split must exist in the dataset.
     """
 
     def __init__(self, repo_id: str, split: str | None = None, config: str | None = None) -> None:

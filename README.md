@@ -28,8 +28,9 @@ pip install -e .
 saturn version
 ```
 
-The base install supports profiling and comparison. Add `.[web]` for the viewer,
-`.[llm]` for provider-backed interpretation, or `.[dev,web]` for the test suite.
+The base install supports profiling and comparison. Add `.[web]` for the viewer
+and for `fastexcel`, which is required to read XLSX, XLS, XLSB, and ODS files.
+Add `.[llm]` for provider-backed interpretation or `.[dev,web]` for the test suite.
 The `[nlp]` extra installs heavier optional libraries; installing it does not
 add the planned topic-clustering workflow.
 
@@ -54,6 +55,7 @@ for redaction and the separate viewer defaults.
 saturn huggingface lukeslp/bluesky-alt-text
 
 # Local file (CSV, TSV, JSONL, JSON, Parquet, Feather/Arrow, XLSX/XLS/XLSB/ODS, SQLite)
+# XLSX/XLS/XLSB/ODS require fastexcel from the [web] extra.
 saturn analyze path/to/data.csv
 
 # Compare two slices of one dataset by a column value
@@ -135,7 +137,7 @@ chart data tables. Those checks do not establish full WCAG conformance.
 - **Bounded memory.** `duplicate_counter` and vocab expansion get skipped on JSON-blob-shaped columns; near-unique columns skip value-counts that would return 400K singletons; vocab tokenisation is capped to a 20K-row subsample truncated to 500 chars per row.
 - **fastText lid.176** for language detection when the model is present. Falls back to a bounded `langdetect` sample otherwise.
 - **Two passes.** A free deterministic stats pass (always runs) and an opt-in language-model insight pass (Phase 2, shipped).
-- **Schema inference** uses absolute *and* relative cardinality: a 489-value column in a 404K-row corpus is categorical, not text, even though 489 > the absolute threshold.
+- **Schema inference** classifies a string column as categorical if it has at most 1,000 distinct values or its distinct count is below 1% of its non-null row count. A column with 2,000 distinct values across 404,000 non-null rows qualifies under the relative threshold.
 - **Compare mode.** Diff two slices column-by-column; every delta (null drift, mean/length delta, entropy delta, top-value jaccard, language-mix jaccard) is both visible in the HTML and machine-readable in the JSON.
 
 ## Historical example
@@ -198,7 +200,7 @@ Language detection runs on the machine performing the analysis, including the se
 - LLM-curated columns (prompt v2): per-column `role` and `treatment` chips, dataset-level `featured_charts`
 - Multi-sheet workbooks: `--sheet NAME_OR_INDEX` for XLSX/XLS/XLSB/ODS, warns when a workbook has multiple sheets
 - A11y data-table fallback: every Plotly chart has a `<details>Show data table</details>` companion for screen readers
-- Citation block: BibTeX + APA on every finding, click to copy
+- Click-to-copy BibTeX and APA citations in the notebook view (`?view=notebook`)
 - Per-finding annotations: drop a `<id>.notes.md` next to the JSON, viewer renders it (markdown sanitised)
 - Style guide: `/styleguide` reference with copy-pasteable markup
 
