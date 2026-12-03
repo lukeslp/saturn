@@ -23,6 +23,7 @@ from rich.table import Table
 from . import __version__
 from .compare import compare_dataframes, split_dataframe
 from .ingestion import adapter_for, reservoir_sample
+from .insights import InsightBundle
 from .profilers import profile_columns, profile_dataframe
 from .report import (
     assemble,
@@ -40,7 +41,7 @@ except ImportError:  # [web] extra not installed
     VIEWER_DEFAULT_PORT = 5043
 
 try:
-    from .llm.engine import run_compare_insights, run_insights
+    from .llm.engine import _record_error, run_compare_insights, run_insights
     from .llm.gateway import parse_provider_spec
     from .llm.keys import MissingKeyError, load_api_keys
     _LLM_AVAILABLE = True
@@ -56,7 +57,7 @@ except ImportError:  # [llm] extra not installed
     _LLM_AVAILABLE = False
 
 
-def _resolve_llm(llm_spec: list[str] | None):
+def _resolve_llm(llm_spec: list[str] | None, report):
     """Return (specs, api_keys) or None if the pass should be skipped (with a message)."""
     if not llm_spec:
         return None
@@ -70,6 +71,10 @@ def _resolve_llm(llm_spec: list[str] | None):
         keys = load_api_keys([s.provider for s in specs])
     except (MissingKeyError, ValueError) as e:
         console.print(f"[yellow]insight pass skipped:[/] {e}")
+        if isinstance(e, MissingKeyError):
+            bundle = InsightBundle(providers=[s.label() for s in specs])
+            _record_error(bundle, "credentials", e)
+            report.insight_bundle = bundle
         return None
     return specs, keys
 
@@ -99,7 +104,7 @@ def _maybe_run_insights(
     max_columns: int = 40, skip_null_rate: float = 0.95,
 ) -> None:
     """Populate `data.insight_bundle` when --llm was passed. Fail-open throughout."""
-    resolved = _resolve_llm(llm_spec)
+    resolved = _resolve_llm(llm_spec, data)
     if resolved is None:
         return
     specs, keys = resolved
@@ -123,7 +128,7 @@ def _maybe_run_insights(
 
 def _maybe_run_compare_insights(report, llm_spec: list[str] | None) -> None:
     """Populate `report.insight_bundle` when --llm was passed on the compare command."""
-    resolved = _resolve_llm(llm_spec)
+    resolved = _resolve_llm(llm_spec, report)
     if resolved is None:
         return
     specs, keys = resolved
