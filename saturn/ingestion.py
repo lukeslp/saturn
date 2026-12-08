@@ -72,18 +72,21 @@ def _infer_schema_from_sample(sample: list[dict[str, Any]]) -> Schema:
     """Short-text + low-cardinality gets promoted to categorical."""
     counts: dict[str, dict[str, int]] = {}
     values: dict[str, set[Any]] = {}
+    nested: set[str] = set()
     for row in sample:
         for col, val in row.items():
             t = _coarse_type(val)
             counts.setdefault(col, {}).setdefault(t, 0)
             counts[col][t] += 1
-            if val is not None and len(values.setdefault(col, set())) < 200:
+            if isinstance(val, (list, dict)):
+                nested.add(col)
+            elif val is not None and len(values.setdefault(col, set())) < 200:
                 values[col].add(val)
 
     schema = Schema()
     for col, type_counts in counts.items():
         type_counts.pop("unknown", None)
-        if not type_counts:
+        if not type_counts or col in nested:
             schema.columns[col] = "unknown"
             continue
         primary = max(type_counts.items(), key=lambda kv: kv[1])[0]
@@ -159,9 +162,8 @@ class HFAdapter(SourceAdapter):
     then converts to polars. That is dramatically faster than streaming one row
     at a time when the whole corpus fits on disk.
 
-    If the requested split does not exist for the dataset, every available
-    split is loaded and concatenated — a deliberate default for a tool whose
-    job is to profile the whole thing.
+    When no split is requested, every available split is loaded and
+    concatenated. An explicitly requested split must exist in the dataset.
     """
 
     def __init__(self, repo_id: str, split: str | None = None, config: str | None = None) -> None:
@@ -346,6 +348,12 @@ class HFAdapter(SourceAdapter):
 # ---------- local files ------------------------------------------------------
 
 
+def _fetch_arrow_table(connection):
+    if hasattr(connection, "to_arrow_table"):
+        return connection.to_arrow_table()
+    return connection.fetch_arrow_table()
+
+
 class FileAdapter(SourceAdapter):
     """Scan a local CSV/JSONL/Parquet/SQLite file.
 
@@ -386,6 +394,7 @@ class FileAdapter(SourceAdapter):
     # loaded eagerly — XLSX/ODS don't stream usefully, so both schema() and
     # iter_batches() serve from the cached frame.
     _POLARS_DIRECT = {".xlsx", ".xls", ".xlsb", ".ods", ".tsv", ".feather", ".arrow"}
+    _SQLITE_EXTENSIONS = {".db", ".sqlite", ".sqlite3"}
 
     def _scan_sql(self) -> str:
         def literal(value: object) -> str:
@@ -408,7 +417,7 @@ class FileAdapter(SourceAdapter):
             # union_by_name lets DuckDB read arrays whose objects carry
             # different key sets (heterogeneous records) instead of erroring.
             return f"SELECT * FROM read_json_auto({literal(self.path)}, union_by_name=true)"
-        if ext in {".db", ".sqlite", ".sqlite3"}:
+        if ext in self._SQLITE_EXTENSIONS:
             con = self._conn()
             con.execute("INSTALL sqlite; LOAD sqlite;")
             # Idempotent attach: schema() and load_dataframe() both call
@@ -545,6 +554,11 @@ class FileAdapter(SourceAdapter):
             self.load_dataframe()
         return self._sheet_names
 
+    def _duckdb_records(self, frame) -> list[dict[str, Any]]:
+        # DuckDB's Pandas export can represent SQL NULL as NaN, even in text.
+        frame = frame.astype(object).where(frame.notna(), None)
+        return frame.to_dict("records")
+
     def schema(self) -> Schema:
         if self._schema is not None:
             return self._schema
@@ -554,7 +568,7 @@ class FileAdapter(SourceAdapter):
             return self._schema
         con = self._conn()
         try:
-            sample_rows = con.execute(f"{self._scan_sql()} LIMIT 200").fetch_df().to_dict("records")
+            sample_rows = self._duckdb_records(con.execute(f"{self._scan_sql()} LIMIT 200").fetch_df())
             self._schema = _infer_schema_from_sample(sample_rows)
             return self._schema
         except Exception:
@@ -600,11 +614,11 @@ class FileAdapter(SourceAdapter):
                         df = pl.DataFrame(raw, infer_schema_length=None)
                 else:
                     # SQLite (and fallback): go through DuckDB's arrow export
-                    tbl = self._conn().execute(self._scan_sql()).fetch_arrow_table()
+                    tbl = _fetch_arrow_table(self._conn().execute(self._scan_sql()))
                     df = _ensure_frame(pl.from_arrow(tbl))
             except Exception:
                 # last-ditch: DuckDB can read almost anything we haven't caught
-                tbl = self._conn().execute(self._scan_sql()).fetch_arrow_table()
+                tbl = _fetch_arrow_table(self._conn().execute(self._scan_sql()))
                 df = _ensure_frame(pl.from_arrow(tbl))
 
         limits = (
@@ -644,7 +658,7 @@ class FileAdapter(SourceAdapter):
                 break
             if df is None or df.empty:
                 break
-            yield df.to_dict("records")
+            yield self._duckdb_records(df)
 
     def row_count(self) -> int | None:
         if self._row_count is not None:

@@ -23,6 +23,7 @@ from rich.table import Table
 from . import __version__
 from .compare import compare_dataframes, split_dataframe
 from .ingestion import adapter_for, reservoir_sample
+from .insights import InsightBundle
 from .profilers import profile_columns, profile_dataframe
 from .report import (
     assemble,
@@ -39,28 +40,34 @@ except ImportError:  # [web] extra not installed
     create_app = None
     VIEWER_DEFAULT_PORT = 5043
 
-try:
-    from .llm.engine import run_compare_insights, run_insights
-    from .llm.gateway import parse_provider_spec
-    from .llm.keys import MissingKeyError, load_api_keys
-    _LLM_AVAILABLE = True
-except ImportError:  # [llm] extra not installed
-    run_insights = None
-    run_compare_insights = None
-    parse_provider_spec = None
-    load_api_keys = None
 
-    class MissingKeyError(RuntimeError):  # type: ignore[no-redef]
-        pass
+def run_insights(*args, **kwargs):
+    from .llm.engine import run_insights
 
-    _LLM_AVAILABLE = False
+    return run_insights(*args, **kwargs)
 
 
-def _resolve_llm(llm_spec: list[str] | None):
+def run_compare_insights(*args, **kwargs):
+    from .llm.engine import run_compare_insights
+
+    return run_compare_insights(*args, **kwargs)
+
+
+def load_api_keys(providers):
+    from .llm.keys import load_api_keys
+
+    return load_api_keys(providers)
+
+
+def _resolve_llm(llm_spec: list[str] | None, report):
     """Return (specs, api_keys) or None if the pass should be skipped (with a message)."""
     if not llm_spec:
         return None
-    if not _LLM_AVAILABLE:
+    try:
+        from .llm.engine import _record_error
+        from .llm.gateway import parse_provider_spec
+        from .llm.keys import MissingKeyError
+    except ImportError:  # [llm] extra not installed
         console.print(
             "[red]--llm requires the llm extra: pip install 'saturn-dissect[llm]'[/]"
         )
@@ -70,6 +77,10 @@ def _resolve_llm(llm_spec: list[str] | None):
         keys = load_api_keys([s.provider for s in specs])
     except (MissingKeyError, ValueError) as e:
         console.print(f"[yellow]insight pass skipped:[/] {e}")
+        if isinstance(e, MissingKeyError):
+            bundle = InsightBundle(providers=[s.label() for s in specs])
+            _record_error(bundle, "credentials", e)
+            report.insight_bundle = bundle
         return None
     return specs, keys
 
@@ -99,7 +110,7 @@ def _maybe_run_insights(
     max_columns: int = 40, skip_null_rate: float = 0.95,
 ) -> None:
     """Populate `data.insight_bundle` when --llm was passed. Fail-open throughout."""
-    resolved = _resolve_llm(llm_spec)
+    resolved = _resolve_llm(llm_spec, data)
     if resolved is None:
         return
     specs, keys = resolved
@@ -123,7 +134,7 @@ def _maybe_run_insights(
 
 def _maybe_run_compare_insights(report, llm_spec: list[str] | None) -> None:
     """Populate `report.insight_bundle` when --llm was passed on the compare command."""
-    resolved = _resolve_llm(llm_spec)
+    resolved = _resolve_llm(llm_spec, report)
     if resolved is None:
         return
     specs, keys = resolved
@@ -190,7 +201,7 @@ def _emit_outputs(
     console.print(f"[green]✓[/] HTML report: [bold]{out_path}[/]")
     if open_browser:
         import webbrowser
-        webbrowser.open(out_path.as_uri())
+        webbrowser.open(out_path.resolve().as_uri())
 
 
 def _run(
@@ -277,7 +288,7 @@ def _run(
     _print_summary(schema.columns, results, effective_count)
 
     _maybe_run_insights(
-        data, llm_spec, redact_values=_redact_values(no_evidence_values),
+        data, llm_spec, redact_values=bool(llm_spec) and _redact_values(no_evidence_values),
         max_columns=llm_max_columns, skip_null_rate=llm_skip_null_rate,
     )
 
@@ -459,10 +470,11 @@ def compare(
                 f"column {by!r} needs at least two distinct values to compare"
             )
         (la, df_left), (lb, df_right) = partitions[0], partitions[1]
+        redact_values = _redact_values(False)
         if label_a is None:
-            label_a = str(la)
+            label_a = "slice A" if redact_values else str(la)
         if label_b is None:
-            label_b = str(lb)
+            label_b = "slice B" if redact_values else str(lb)
         df_a, df_b = df_left, df_right
         source_b_resolved = f"{adapter_a.source}[{by}={lb}]"
         source_a_resolved = f"{adapter_a.source}[{by}={la}]"

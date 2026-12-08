@@ -17,6 +17,7 @@ import math
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+from heapq import nsmallest
 from typing import TYPE_CHECKING, Any, Iterable
 
 if TYPE_CHECKING:
@@ -66,6 +67,16 @@ _TEXT_PREVIEW_K = 50
 _LANG_SAMPLE_K = 5000
 _CARD_WARN = 0.95
 _NULL_WARN = 0.2
+
+
+def _sorted_value_counts(series: "pl.Series") -> "pl.DataFrame":
+    import polars as pl
+
+    counts = series.rename("value").value_counts()
+    if series.dtype != pl.String:
+        labels = [str(value) for value in counts["value"].to_list()]
+        counts = counts.with_columns(pl.Series("value", labels, dtype=pl.String))
+    return counts.sort(["count", "value"], descending=[True, False])
 
 
 def _numeric_stats(a) -> tuple[dict, dict]:
@@ -223,6 +234,7 @@ def profile_dataframe(
                     column=column,
                     kind=kind or "unknown",
                     n=df.height,
+                    n_null=s.null_count(),
                     alerts=[Alert("info", "skipped", f"no profiler for kind={kind}")],
                 )
             )
@@ -342,7 +354,7 @@ def _profile_text_series(
     # top values: skip entirely when near-unique (would be 20 singletons)
     top_values: list[tuple[str, int]] = []
     if not near_unique:
-        vc = clean.value_counts(sort=True).head(_TOP_VALUES_K)
+        vc = _sorted_value_counts(clean).head(_TOP_VALUES_K)
         top_values = [(str(row[0]), int(row[1])) for row in vc.iter_rows()]
 
     # vocabulary: skip for JSON-blob-shaped columns; else sample + truncate + split
@@ -359,7 +371,7 @@ def _profile_text_series(
             words_flat = truncated.str.split(" ").explode().drop_nulls()
             words_flat = words_flat.filter(words_flat.str.len_chars() > 0)
             if words_flat.len():
-                vocab_vc = words_flat.value_counts(sort=True).head(_TOP_WORDS_K)
+                vocab_vc = _sorted_value_counts(words_flat).head(_TOP_WORDS_K)
                 top_words = [(str(row[0]), int(row[1])) for row in vocab_vc.iter_rows()]
                 vocab_size = int(words_flat.n_unique())
 
@@ -466,18 +478,17 @@ def _profile_categorical_series(column: str, s: "pl.Series") -> ProfileResult:
         result.alerts.append(Alert("warn", "all_null", "column has no values"))
         return result
 
-    vc = clean.value_counts(sort=True)
-    count_col = "count" if "count" in vc.columns else vc.columns[-1]
-    total = int(vc[count_col].sum())
+    vc = _sorted_value_counts(clean)
+    total = int(vc["count"].sum())
     cardinality = vc.height
     top = vc.head(_TOP_VALUES_K)
     top_values: list[tuple[str, int]] = [(str(row[0]), int(row[1])) for row in top.iter_rows()]
     top_rate = float(top_values[0][1] / total) if top_values else 0.0
 
-    probs = vc[count_col].to_numpy().astype(float) / total
+    probs = vc["count"].to_numpy().astype(float) / total
     entropy = float(-(probs * np.log2(probs + 1e-30)).sum())
     max_entropy = math.log2(cardinality) if cardinality > 1 else 0.0
-    singletons = int((vc[count_col] == 1).sum())
+    singletons = int((vc["count"] == 1).sum())
 
     result.n_unique = cardinality
     result.stats = {
@@ -620,6 +631,10 @@ def _np_hist(arr, bins: int) -> dict[str, list[float]]:
 _WORD_RE = re.compile(r"\S+")
 
 
+def _top_counts(counts: Counter, k: int) -> list[tuple[Any, int]]:
+    return nsmallest(k, counts.items(), key=lambda item: (-item[1], str(item[0])))
+
+
 def profile_columns(
     schema: dict[str, str],
     sample: list[dict[str, Any]],
@@ -640,6 +655,7 @@ def profile_columns(
                     column=column,
                     kind=kind or "unknown",
                     n=len(sample),
+                    n_null=sum(value is None for value in values),
                     alerts=[Alert("info", "skipped", f"no profiler for kind={kind}")],
                 )
             )
@@ -683,11 +699,15 @@ def _dict_numeric(column: str, values: Iterable[Any]) -> ProfileResult:
 def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
     import numpy as np
 
-    lengths: list[int] = []
+    strings = [str(v) if v is not None else None for v in values]
+    non_empty = [s for s in strings if s is not None and s.strip()]
+    lengths = [len(s) for s in non_empty]
+    n = len(strings)
+    n_null = n - len(non_empty)
+    empty = n_null - strings.count(None)
+    len_mean = sum(lengths) / len(lengths) if lengths else 0.0
+    skip_vocab = len_mean > _VOCAB_SKIP_AVG_LEN
     word_counts: list[int] = []
-    empty = 0
-    n = 0
-    n_null = 0
     lang_counter: Counter[str] = Counter()
     duplicate_counter: Counter[str] = Counter()
     vocab: Counter[str] = Counter()
@@ -700,22 +720,15 @@ def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
     except ImportError:
         langdetect = None
 
-    for v in values:
-        n += 1
-        if v is None:
-            n_null += 1
-            continue
-        s = str(v)
-        if not s.strip():
-            empty += 1
-            n_null += 1
-            continue
-        lengths.append(len(s))
-        words = _WORD_RE.findall(s)
-        word_counts.append(len(words))
-        for w in words[:32]:
-            vocab[w.lower()] += 1
-        duplicate_counter[s] += 1
+    for s in non_empty:
+        if skip_vocab:
+            word_counts.append(sum(1 for _ in _WORD_RE.finditer(s)))
+        else:
+            words = _WORD_RE.findall(s)
+            word_counts.append(len(words))
+            for w in words[:32]:
+                vocab[w.lower()] += 1
+            duplicate_counter[s] += 1
         if len(sample_strings) < 500:
             sample_strings.append(s)
         if langdetect and 8 <= len(s) <= 400 and len(sample_strings) <= 400:
@@ -736,9 +749,19 @@ def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
 
     lens = np.asarray(lengths)
     words = np.asarray(word_counts)
-    dup_total = sum(c for c in duplicate_counter.values() if c > 1)
-    top_values = duplicate_counter.most_common(10)
-    top_words = vocab.most_common(25)
+    if skip_vocab:
+        import polars as pl
+
+        # As in full-corpus mode, keep duplicate statistics without a Python counter.
+        counts = _sorted_value_counts(pl.Series(non_empty))
+        n_unique = counts.height
+        dup_total = counts.filter(pl.col("count") > 1)["count"].sum()
+        top_values = list(counts.head(10).iter_rows())
+    else:
+        n_unique = len(duplicate_counter)
+        dup_total = sum(c for c in duplicate_counter.values() if c > 1)
+        top_values = _top_counts(duplicate_counter, 10)
+    top_words = _top_counts(vocab, _TOP_WORDS_K)
 
     fk_scores: list[float] = []
     try:
@@ -752,11 +775,11 @@ def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
     except ImportError:
         pass
 
-    result.n_unique = len(duplicate_counter)
+    result.n_unique = n_unique
     result.stats = {
         "len_min": int(lens.min()),
         "len_max": int(lens.max()),
-        "len_mean": float(lens.mean()),
+        "len_mean": len_mean,
         "len_median": float(np.median(lens)),
         "len_p95": float(np.quantile(lens, 0.95)),
         "word_mean": float(words.mean()),
@@ -780,6 +803,10 @@ def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
         result.alerts.append(
             Alert("info", "multilingual", f"{len(lang_counter)} languages detected in sample")
         )
+    if skip_vocab:
+        reason = f"avg row {int(len_mean)} chars — vocab expansion would be too costly"
+        result.extras["vocab_skipped"] = reason
+        result.alerts.append(Alert("info", "vocab_skipped", reason))
     _emit_common_alerts(result)
     return result
 
@@ -809,7 +836,7 @@ def _dict_categorical(column: str, values: Iterable[Any]) -> ProfileResult:
         return result
 
     total = sum(counts.values())
-    top = counts.most_common(20)
+    top = _top_counts(counts, _TOP_VALUES_K)
     top_rate = top[0][1] / total
 
     probabilities = np.array([c / total for c in counts.values()])
