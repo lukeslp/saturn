@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import re
 from unittest.mock import MagicMock, patch
 
 from typer.testing import CliRunner
 
 from saturn.cli import app
 
+# Rich colors help output when it detects CI (GITHUB_ACTIONS) or FORCE_COLOR, splitting option names.
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
 
 def test_serve_command_help_lists_port_and_dir():
     runner = CliRunner()
     result = runner.invoke(app, ["serve", "--help"])
     assert result.exit_code == 0
-    assert "--port" in result.output
-    assert "--dir" in result.output
+    output = ANSI.sub("", result.output)
+    assert "--port" in output
+    assert "--dir" in output
 
 
 def test_serve_command_invokes_flask_run(tmp_path):
