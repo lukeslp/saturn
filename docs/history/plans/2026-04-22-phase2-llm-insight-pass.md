@@ -20,7 +20,7 @@
 - [ ] **Step P1: Create a worktree (if not already in one)**
 
 ```bash
-cd /home/coolhand/projects/saturn/saturn
+cd /srv/saturn/saturn
 git status   # must be clean
 git checkout -b phase2-llm-insight
 ```
@@ -29,7 +29,7 @@ git checkout -b phase2-llm-insight
 
 ```bash
 source venv/bin/activate
-export PYTHONPATH=/home/coolhand/shared:$PYTHONPATH
+export PYTHONPATH=$HOME/shared:$PYTHONPATH
 python -c "from llm_providers import ProviderFactory, Message; print(ProviderFactory.list_providers())"
 ```
 Expected: a list containing `anthropic`, `openai`, `groq`, etc.
