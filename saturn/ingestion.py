@@ -108,6 +108,22 @@ def _infer_schema_from_sample(sample: list[dict[str, Any]]) -> Schema:
     return schema
 
 
+def refine_unknown_kinds(schema: Schema, sample: list[dict[str, Any]]) -> None:
+    """Type columns the schema scan saw only as nulls, using the drawn sample.
+
+    The streaming schema reads the head of a file. A column whose first value
+    comes later is all null there and would otherwise be skipped.
+    """
+    pending = [col for col, kind in schema.columns.items() if kind == "unknown"]
+    if not pending:
+        return
+    inferred = _infer_schema_from_sample(sample).columns
+    for col in pending:
+        kind = inferred.get(col, "unknown")
+        if kind != "unknown":
+            schema.columns[col] = kind
+
+
 def _ensure_frame(obj: "pl.DataFrame | pl.Series") -> "pl.DataFrame":
     """polars returns a Series for single-column arrow tables — wrap it back to a frame."""
     import polars as pl
@@ -417,9 +433,10 @@ class FileAdapter(SourceAdapter):
         if ext == ".csv":
             return f"SELECT * FROM read_csv_auto({literal(self.path)})"
         if ext in {".jsonl", ".ndjson"}:
+            # sample_size=-1: detect keys from every line, not the first 20,480.
             return (
                 f"SELECT * FROM read_json_auto({literal(self.path)}, "
-                "format='newline_delimited', union_by_name=true)"
+                "format='newline_delimited', union_by_name=true, sample_size=-1)"
             )
         if ext == ".json":
             # union_by_name lets DuckDB read arrays whose objects carry
@@ -674,7 +691,10 @@ class FileAdapter(SourceAdapter):
                 elif ext == ".csv":
                     df = self._read_csv()
                 elif ext in {".jsonl", ".ndjson"}:
-                    df = pl.read_ndjson(self.path)
+                    # Scan every line for keys, as the JSON-array reader below
+                    # does. The default looks at 100 rows and silently drops a
+                    # column that first appears after them.
+                    df = pl.read_ndjson(self.path, infer_schema_length=None)
                 elif ext == ".json":
                     # infer_schema_length=None scans the whole array so a late
                     # record with an extra key doesn't break inference.

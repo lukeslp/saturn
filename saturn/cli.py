@@ -22,7 +22,7 @@ from rich.table import Table
 
 from . import __version__
 from .compare import compare_dataframes, split_dataframe
-from .ingestion import adapter_for, reservoir_sample
+from .ingestion import adapter_for, refine_unknown_kinds, reservoir_sample
 from .insights import InsightBundle
 from .profilers import profile_columns, profile_dataframe
 from .report import (
@@ -267,6 +267,7 @@ def _run(
             )
         effective_count = reported if reported is not None else seen
         console.print(f"[dim]sampled:[/] {len(sample):,} rows from {seen:,}")
+        refine_unknown_kinds(schema, sample)
         with console.status("profiling columns", spinner="dots"):
             results = profile_columns(schema.columns, sample)
         row_count = effective_count

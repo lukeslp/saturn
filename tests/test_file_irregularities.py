@@ -8,7 +8,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from saturn.ingestion import FileAdapter, reservoir_sample
+from saturn.ingestion import FileAdapter, refine_unknown_kinds, reservoir_sample
 
 
 def _sampled(path: Path, n: int = 100_000) -> tuple[FileAdapter, list[dict]]:
@@ -149,3 +149,25 @@ def test_non_utf8_csv_reads_the_same_in_sample_mode(tmp_path: Path):
     assert [r["name"] for r in records] == frame["name"].to_list()
     assert records[4_200]["name"] == "Café"
     assert adapter.warnings
+
+
+@pytest.mark.parametrize("first_row", [99, 100, 150, 30_000])
+def test_jsonl_keeps_a_column_that_first_appears_late(tmp_path: Path, first_row: int):
+    total = first_row + 80
+    path = tmp_path / "late.jsonl"
+    with path.open("w", encoding="utf-8") as handle:
+        for i in range(total):
+            row = {"id": i}
+            if i >= first_row:
+                row["late"] = "x"
+            handle.write(json.dumps(row) + "\n")
+
+    frame = FileAdapter(path).load_dataframe()
+    adapter, records = _sampled(path)
+
+    assert frame.height == total
+    assert frame.filter(pl.col("late").is_not_null()).height == 80
+    assert sum(1 for r in records if r.get("late") == "x") == 80
+    schema = adapter.schema()
+    refine_unknown_kinds(schema, records)
+    assert schema.columns["late"] == "categorical"
