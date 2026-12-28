@@ -123,3 +123,11 @@ def test_quoted_empty_string_in_a_csv_is_not_missing_in_either_mode(tmp_path: Pa
     assert seen == 5
     assert (full_result.n_null, full_result.n_unique) == (1, 4)
     assert (sampled_result.n_null, sampled_result.n_unique) == (1, 4)
+
+
+def test_duplicate_rate_counts_surplus_copies_in_both_paths():
+    full, sampled = _both_paths(["a", "a", "a", "b", None], "text")
+
+    for result in (full, sampled):
+        assert result.stats["n_duplicates"] == 2
+        assert result.stats["duplicate_rate"] == 0.5

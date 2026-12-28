@@ -34,7 +34,8 @@ def test_sampled_json_vocabulary_and_duplicates_are_counted_at_or_below_cutoff(l
     report, = profilers.profile_columns({"payload": "text"}, [{"payload": blob}] * 5)
 
     assert report.n_unique == 1
-    assert report.stats["n_duplicates"] == 5
+    # Surplus copies, the full-corpus definition: five identical rows have four.
+    assert report.stats["n_duplicates"] == 4
     assert report.extras["top_values"] == [(blob, 5)]
     assert dict(report.extras["top_words"])["repeated"] == 5
 

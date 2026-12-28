@@ -810,11 +810,12 @@ def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
         # As in full-corpus mode, keep duplicate statistics without a Python counter.
         counts = _sorted_value_counts(pl.Series(non_empty))
         n_unique = counts.height
-        dup_total = counts.filter(pl.col("count") > 1)["count"].sum()
+        dup_total = len(non_empty) - n_unique
         top_values = list(counts.head(10).iter_rows())
     else:
         n_unique = len(duplicate_counter)
-        dup_total = sum(c for c in duplicate_counter.values() if c > 1)
+        # Surplus copies, as in the full-corpus path: "a, a, a, b" has two.
+        dup_total = len(non_empty) - n_unique
         top_values = _top_counts(duplicate_counter, 10)
     top_words = _top_counts(vocab, _TOP_WORDS_K)
 
