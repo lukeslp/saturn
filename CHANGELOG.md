@@ -4,7 +4,23 @@ All notable changes to saturn are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Security
+- **Report and viewer pages escape text from the data.** The templates end in `.html.j2`, which neither Jinja's `select_autoescape` nor Flask's default matched, so column names, cell values, compare labels, sources and provider replies were written into the page as markup. Escaping is now unconditional. Reports written by 0.3.0 or earlier still hold their values unescaped: regenerate any that came from files you do not trust. The viewer now serves static reports under the same sandbox policy as archived ones.
+
 ### Fixed
+- A CSV with more fields in a row than in its header is read with the header's columns instead of as one column per line; the run says that surplus fields were dropped.
+- A CSV that is not UTF-8 is read as Windows-1252 (or Latin-1) instead of crashing; the run says which.
+- A JSONL column that first appears after row 100 is no longer dropped. Sample mode no longer loses one that first appears after row 20,480, and types a column whose first 200 rows are null from the drawn sample.
+- A zero-byte file is an error instead of a one-column dataset.
+- A null no longer counts as a distinct value against the 1,000-value categorical cap.
+- Compare findings list columns in side A's order, then side B's own, instead of an order that changed between runs.
+- Integer columns keep an exact distinct count, and exact min, max, mean, median and quartiles when a value exceeds 2**53. Standard deviation, skew, outlier count and the histogram still use float64.
+- `--sample` counts only real nulls as missing; an empty or whitespace-only string is a value, as in a full run. A quoted `""` in a CSV is an empty string in both modes.
+- `--sample` reports duplicates as surplus copies, the full-run definition. **Sampled `n_duplicates` and `duplicate_rate` are lower than in 0.3.0 for the same data.**
+- Full runs count words on any whitespace, so double spaces, tabs and newlines no longer skew `word_mean`.
+- Text with no letter case (Japanese, Chinese, Arabic, digits) is no longer reported as all-caps.
+- A full-corpus report no longer says it came from a reservoir sample.
+- Charts in the static profile and compare reports have accessible names; compare charts have a data table; the overview table has a caption and row headers.
 - Unified the public viewer's default model as `openai:gpt-5.6-luna` across the app, forms, launcher, tests, and deployment guidance.
 - Raised the LiteLLM minimum to 1.84.0 and added deployment provenance recording so operators can verify every deployed source file against one reviewed Git commit.
 
