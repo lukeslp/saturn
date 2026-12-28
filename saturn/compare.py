@@ -303,7 +303,9 @@ def _shared_schema(
         "numeric": 4,
     }
     merged: dict[str, str] = {}
-    for col in {*schema_a.keys(), *schema_b.keys()}:
+    # Side A's order, then columns only side B has. A set here made the
+    # column order of the findings depend on the process hash seed.
+    for col in [*schema_a, *(c for c in schema_b if c not in schema_a)]:
         a_kind = schema_a.get(col, "unknown")
         b_kind = schema_b.get(col, "unknown")
         merged[col] = a_kind if priority[a_kind] >= priority[b_kind] else b_kind
