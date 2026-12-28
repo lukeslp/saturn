@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from jinja2 import Environment, FileSystemLoader, select_autoescape
+from jinja2 import Environment, FileSystemLoader
 from plotly.offline import get_plotlyjs
 
 from . import __version__
@@ -431,7 +431,9 @@ def _jinja() -> Environment:
     template_dir = Path(__file__).parent / "templates"
     env = Environment(
         loader=FileSystemLoader(template_dir),
-        autoescape=select_autoescape(["html", "xml"]),
+        # The templates end in .j2, so select_autoescape(["html"]) never
+        # matched them. Everything here renders HTML: escape unconditionally.
+        autoescape=True,
         trim_blocks=True,
         lstrip_blocks=True,
     )
