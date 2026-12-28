@@ -247,6 +247,44 @@ def _sample(df: "pl.DataFrame", n: int, seed: int) -> "pl.DataFrame":
     return df.sample(n=n, seed=seed, shuffle=True)
 
 
+# Largest magnitude at which every integer is still a distinct float64.
+_FLOAT_EXACT_INT = 2**53
+
+
+def _exact_integer_stats(values: list[int]) -> dict[str, Any]:
+    """Order statistics and mean taken from the integers themselves.
+
+    Past 2**53 neighbouring integers collapse to one float64, so the usual
+    float pass reports a minimum that is not in the column. Quartiles use the
+    same linear interpolation as the float pass. A result that is a whole
+    number stays an int so JSON does not round it.
+    """
+    from fractions import Fraction
+
+    ordered = sorted(values)
+    n = len(ordered)
+
+    def reduce(value: Fraction) -> int | float:
+        return value.numerator if value.denominator == 1 else float(value)
+
+    def quantile(p: Fraction) -> Fraction:
+        position = p * (n - 1)
+        lo = position.numerator // position.denominator
+        hi = min(lo + 1, n - 1)
+        return ordered[lo] + (ordered[hi] - ordered[lo]) * (position - lo)
+
+    q1, q3 = quantile(Fraction(1, 4)), quantile(Fraction(3, 4))
+    return {
+        "min": ordered[0],
+        "max": ordered[-1],
+        "mean": reduce(Fraction(sum(ordered), n)),
+        "median": reduce(quantile(Fraction(1, 2))),
+        "q1": reduce(q1),
+        "q3": reduce(q3),
+        "iqr": reduce(q3 - q1),
+    }
+
+
 def _profile_numeric_series(column: str, s: "pl.Series") -> ProfileResult:
     import polars as pl
 
@@ -261,6 +299,13 @@ def _profile_numeric_series(column: str, s: "pl.Series") -> ProfileResult:
 
     result.n_unique = clean.n_unique()
     result.stats, result.extras = _numeric_stats(clean.to_numpy())
+    if s.dtype.is_integer():
+        # The float cast above merges integers past 2**53. Count and order
+        # them as integers; only columns that large pay for the exact pass.
+        ints = s.drop_nulls()
+        result.n_unique = ints.n_unique()
+        if max(abs(int(ints.min())), abs(int(ints.max()))) > _FLOAT_EXACT_INT:
+            result.stats.update(_exact_integer_stats(ints.to_list()))
 
     _emit_common_alerts(result)
     return result
@@ -666,6 +711,7 @@ def _dict_numeric(column: str, values: Iterable[Any]) -> ProfileResult:
     import numpy as np
 
     arr_all: list[float] = []
+    ints: list[int] = []
     n = 0
     n_null = 0
     for v in values:
@@ -673,6 +719,8 @@ def _dict_numeric(column: str, values: Iterable[Any]) -> ProfileResult:
         if v is None:
             n_null += 1
             continue
+        if isinstance(v, int) and not isinstance(v, bool):
+            ints.append(v)
         try:
             numeric = float(v)
         except (TypeError, ValueError, OverflowError):
@@ -691,6 +739,11 @@ def _dict_numeric(column: str, values: Iterable[Any]) -> ProfileResult:
     a = np.asarray(arr_all, dtype=float)
     result.n_unique = int(np.unique(a).size)
     result.stats, result.extras = _numeric_stats(a)
+    if len(ints) == len(arr_all):
+        # Same rule as the full-corpus path: integers are counted as integers.
+        result.n_unique = len(set(ints))
+        if max(abs(min(ints)), abs(max(ints))) > _FLOAT_EXACT_INT:
+            result.stats.update(_exact_integer_stats(ints))
 
     _emit_common_alerts(result)
     return result

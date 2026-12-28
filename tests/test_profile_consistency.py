@@ -21,3 +21,75 @@ def test_a_null_does_not_count_toward_the_categorical_cap():
     assert without_null.columns["city"] == "categorical"
     assert with_null.columns["city"] == "categorical"
     assert over_cap.columns["city"] == "text"
+
+
+def _both_paths(values: list, kind: str = "numeric"):
+    full = profile_dataframe(pl.DataFrame({"n": values}), {"n": kind})[0]
+    sampled = profile_columns({"n": kind}, [{"n": v} for v in values])[0]
+    return full, sampled
+
+
+def test_integers_past_2_to_the_53_keep_their_own_min_max_and_count():
+    values = [2**53 + 1, 2**53 + 3, 2**60 + 7, None]
+
+    for result in _both_paths(values):
+        assert result.n_unique == 3
+        assert result.stats["min"] == 2**53 + 1
+        assert result.stats["max"] == 2**60 + 7
+        assert isinstance(result.stats["min"], int)
+
+
+def test_integers_past_2_to_the_53_have_an_exact_mean_and_median():
+    values = [2**53, 2**53 + 1, 2**53 + 2]
+
+    for result in _both_paths(values):
+        assert result.n_unique == 3
+        assert result.stats["mean"] == 2**53 + 1
+        assert result.stats["median"] == 2**53 + 1
+        assert result.stats["q1"] == 2**53 + 0.5
+        assert result.stats["iqr"] == 1
+
+
+def test_negative_and_unsigned_extremes_are_exact():
+    negative = [-(2**62) - 1, -(2**53) - 1, 5]
+    unsigned = pl.Series("n", [2**64 - 1, 2**64 - 2, 1], dtype=pl.UInt64)
+
+    for result in _both_paths(negative):
+        assert result.stats["min"] == -(2**62) - 1
+        assert result.n_unique == 3
+    result = profile_dataframe(unsigned.to_frame(), {"n": "numeric"})[0]
+    assert result.stats["max"] == 2**64 - 1
+    assert result.n_unique == 3
+
+
+def test_ordinary_integers_report_the_same_stats_as_before():
+    import numpy as np
+
+    values = [1, 2, 2, 7, 40, 41, 1000, None]
+    clean = np.asarray([v for v in values if v is not None], dtype=float)
+
+    for result in _both_paths(values):
+        assert result.n_unique == 6
+        assert result.stats["min"] == 1.0 and isinstance(result.stats["min"], float)
+        assert result.stats["mean"] == pytest.approx(clean.mean())
+        assert result.stats["median"] == pytest.approx(np.median(clean))
+        assert result.stats["q1"] == pytest.approx(np.quantile(clean, 0.25))
+        assert result.stats["q3"] == pytest.approx(np.quantile(clean, 0.75))
+
+
+def test_exact_integer_quartiles_match_numpy_on_small_values():
+    import numpy as np
+
+    from saturn.profilers import _exact_integer_stats
+
+    rng = np.random.default_rng(7)
+    for size in (1, 2, 3, 4, 5, 10, 101):
+        values = [int(v) for v in rng.integers(-1000, 1000, size=size)]
+        exact = _exact_integer_stats(values)
+        arr = np.asarray(values, dtype=float)
+        q1, q3 = np.quantile(arr, [0.25, 0.75])
+        assert exact["q1"] == pytest.approx(q1)
+        assert exact["q3"] == pytest.approx(q3)
+        assert exact["median"] == pytest.approx(np.median(arr))
+        assert exact["mean"] == pytest.approx(arr.mean())
+        assert exact["iqr"] == pytest.approx(q3 - q1)
