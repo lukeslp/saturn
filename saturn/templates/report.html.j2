@@ -72,7 +72,7 @@
     <p>
       <span class="chip">{{ data.meta.source }}</span>
       {% if data.meta.row_count %}<span class="chip">{{ data.meta.row_count | num }} rows</span>{% endif %}
-      <span class="chip">sample n={{ data.meta.sampled_rows | num }}</span>
+      <span class="chip">{{ 'sample' if data.meta.mode == 'sample' else 'full corpus' }} n={{ data.meta.sampled_rows | num }}</span>
       <span class="chip">seed {{ data.meta.seed }}</span>
       <span class="chip">{{ data.meta.generated_at }}</span>
     </p>
@@ -93,7 +93,7 @@
       <table class="meta-table">
         <tr><td>Source</td><td>{{ data.meta.source }}</td></tr>
         <tr><td>Total rows</td><td>{{ data.meta.row_count | num if data.meta.row_count else 'unknown (streamed)' }}</td></tr>
-        <tr><td>Profiled sample</td><td>{{ data.meta.sampled_rows | num }}</td></tr>
+        <tr><td>{{ 'Profiled sample' if data.meta.mode == 'sample' else 'Profiled rows' }}</td><td>{{ data.meta.sampled_rows | num }}</td></tr>
         <tr><td>Columns</td><td>{{ data.schema | length }}</td></tr>
         <tr><td>Generated</td><td>{{ data.meta.generated_at }}</td></tr>
       </table>
@@ -221,7 +221,12 @@
   {% endfor %}
 
   <footer>
-    Saturn v{{ version }}. Report generated from a seeded reservoir sample; re-run with the same seed for identical output.
+    Saturn v{{ version }}.
+    {% if data.meta.mode == "sample" %}
+    Report generated from a seeded reservoir sample of {{ data.meta.sampled_rows | num }} rows; re-run with the same seed for the same sample.
+    {% else %}
+    Report generated from the full corpus, {{ data.meta.sampled_rows | num }} rows.
+    {% endif %}
     {% set attributions = data.attributions() %}
     {% if attributions %}
     <p class="muted">
