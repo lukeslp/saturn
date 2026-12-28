@@ -131,3 +131,22 @@ def test_duplicate_rate_counts_surplus_copies_in_both_paths():
     for result in (full, sampled):
         assert result.stats["n_duplicates"] == 2
         assert result.stats["duplicate_rate"] == 0.5
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        ["alpha  beta", "alpha  beta"],
+        ["alpha\tbeta gamma", "alpha\tbeta gamma"],
+        ["line one\nline two", "  padded  both  ends  "],
+        ["one", "two words", "three little words"],
+    ],
+)
+def test_word_counts_split_on_any_whitespace_in_both_paths(rows: list[str]):
+    expected = sum(len(row.split()) for row in rows) / len(rows)
+
+    full, sampled = _both_paths(rows, "text")
+
+    assert full.stats["word_mean"] == expected
+    assert sampled.stats["word_mean"] == expected
+    assert full.extras["word_histogram"]["counts"] == sampled.extras["word_histogram"]["counts"]

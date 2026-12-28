@@ -363,8 +363,9 @@ def _profile_text_series(
 
     # --- caption/description quality signals (generic + alt-text-flavoured)
 
-    # word-count estimate (avoid regex on huge blobs; whitespace split is O(n) and fast)
-    words_per_row = clean.str.split(" ").list.len()
+    # A word is a run of non-whitespace, as in the sample path. Splitting on a
+    # single space counted "a  b" as three words and "a\tb" as one.
+    words_per_row = clean.str.count_matches(r"\S+")
     words_np = words_per_row.drop_nulls().cast(pl.Int64).to_numpy()
 
     # caption-quality signals — all vectorised, all optional in the template
