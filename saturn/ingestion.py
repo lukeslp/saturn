@@ -160,7 +160,8 @@ def _schema_from_dataframe(df: "pl.DataFrame", cardinality_cap: int = 1000) -> S
             if non_null == 0:
                 schema.columns[col] = "unknown"
                 continue
-            unique = s.n_unique()
+            # n_unique counts null as a value; the cap is on real values.
+            unique = s.n_unique() - (1 if non_null < n else 0)
             unique_ratio = unique / non_null if non_null else 0
             if unique <= cardinality_cap or unique_ratio < 0.01:
                 schema.columns[col] = "categorical"
