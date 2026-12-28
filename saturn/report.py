@@ -355,6 +355,25 @@ def render_html(data: ReportData, output_path: Path) -> Path:
     return output_path
 
 
+def _overlay_data_table(caption: str, sides) -> dict[str, Any]:
+    """The overlay chart's numbers: one row per side and bin, with its share.
+
+    The chart is density-normalised, so the share column is what it draws.
+    """
+    rows: list[list[Any]] = []
+    for label, hist in sides:
+        counts = hist.get("counts") or []
+        edges = hist.get("edges") or []
+        total = sum(counts) or 1
+        for i, count in enumerate(counts):
+            if i + 1 >= len(edges):
+                break
+            rows.append(
+                [label, f"{edges[i]:.4g} – {edges[i + 1]:.4g}", int(count), f"{count / total:.1%}"]
+            )
+    return {"caption": caption, "headers": ["side", "bin", "count", "share"], "rows": rows}
+
+
 def render_compare_html(report, output_path: Path) -> Path:
     """Render a compare report (from saturn.compare.CompareReport)."""
     from .charts import overlay_histogram
@@ -362,27 +381,38 @@ def render_compare_html(report, output_path: Path) -> Path:
     env = _jinja()
     tmpl = env.get_template("compare.html.j2")
 
-    # per-column overlay chart where both sides have histograms
+    # per-column overlay chart where both sides have histograms, each paired
+    # with the same numbers as a table for screen readers
     charts: dict[str, str] = {}
+    chart_tables: dict[str, dict[str, Any]] = {}
     for c in report.columns:
         if c.a is None or c.b is None:
             continue
         if c.kind == "numeric":
-            ha = c.a.extras.get("histogram")
-            hb = c.b.extras.get("histogram")
-            if ha and hb:
-                fig = overlay_histogram(ha, hb, c.column, report.a.label, report.b.label)
-                if fig:
-                    charts[c.column] = fig
+            key, title, what = "histogram", c.column, "Histogram bins"
         elif c.kind == "text":
-            ha = c.a.extras.get("length_histogram")
-            hb = c.b.extras.get("length_histogram")
-            if ha and hb:
-                fig = overlay_histogram(ha, hb, f"{c.column} length", report.a.label, report.b.label)
-                if fig:
-                    charts[c.column] = fig
+            key, title, what = "length_histogram", f"{c.column} length", "Character-length bins"
+        else:
+            continue
+        ha = c.a.extras.get(key)
+        hb = c.b.extras.get(key)
+        if not (ha and hb):
+            continue
+        fig = overlay_histogram(ha, hb, title, report.a.label, report.b.label)
+        if fig:
+            charts[c.column] = fig
+            chart_tables[c.column] = _overlay_data_table(
+                f"{what} for {c.column}, {report.a.label} and {report.b.label}.",
+                ((report.a.label, ha), (report.b.label, hb)),
+            )
 
-    html = tmpl.render(report=report, charts=charts, version=__version__, plotly_js=get_plotlyjs())
+    html = tmpl.render(
+        report=report,
+        charts=charts,
+        chart_tables=chart_tables,
+        version=__version__,
+        plotly_js=get_plotlyjs(),
+    )
     output_path.write_text(html, encoding="utf-8")
     return output_path
 

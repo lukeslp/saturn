@@ -1,17 +1,4 @@
-{%- macro chart_fallback(table) -%}
-{% if table %}
-  <details class="chart-fallback">
-    <summary>Show data table</summary>
-    <table>
-      <caption class="visually-hidden">{{ table.caption }}</caption>
-      <thead><tr>{% for h in table.headers %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
-      <tbody>
-        {% for row in table.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
-      </tbody>
-    </table>
-  </details>
-{% endif %}
-{%- endmacro -%}
+{%- from "_charts.html.j2" import chart_figure -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -21,6 +8,7 @@
 <script>{{ plotly_js | safe }}</script>
 <style>
   .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  figure.chart { margin: 0; }
   details.chart-fallback { margin: .5rem 0 0; }
   details.chart-fallback > summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
   details.chart-fallback table { border-collapse: collapse; margin-top: .5rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
@@ -57,8 +45,8 @@
   .alert.warn { background: #fef3c7; color: var(--warn); }
   .alert.error { background: #fee2e2; color: var(--error); }
   .meta-table { border-collapse: collapse; font-size: .9rem; }
-  .meta-table td { padding: .2rem .75rem .2rem 0; color: var(--muted); }
-  .meta-table td + td { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .meta-table th { padding: .2rem .75rem .2rem 0; color: var(--muted); font-weight: 400; text-align: left; }
+  .meta-table td { padding: .2rem .75rem .2rem 0; color: var(--fg); font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); font-size: .9rem; }
   footer { margin-top: 3rem; color: var(--muted); font-size: .85rem; }
   .sample-list { margin: .5rem 0 0; padding-left: 1.1rem; font-size: .88rem; color: var(--muted); }
@@ -91,11 +79,12 @@
     <h2>Overview</h2>
     <div class="card">
       <table class="meta-table">
-        <tr><td>Source</td><td>{{ data.meta.source }}</td></tr>
-        <tr><td>Total rows</td><td>{{ data.meta.row_count | num if data.meta.row_count else 'unknown (streamed)' }}</td></tr>
-        <tr><td>{{ 'Profiled sample' if data.meta.mode == 'sample' else 'Profiled rows' }}</td><td>{{ data.meta.sampled_rows | num }}</td></tr>
-        <tr><td>Columns</td><td>{{ data.schema | length }}</td></tr>
-        <tr><td>Generated</td><td>{{ data.meta.generated_at }}</td></tr>
+        <caption class="visually-hidden">Dataset overview</caption>
+        <tr><th scope="row">Source</th><td>{{ data.meta.source }}</td></tr>
+        <tr><th scope="row">Total rows</th><td>{{ data.meta.row_count | num if data.meta.row_count else 'unknown (streamed)' }}</td></tr>
+        <tr><th scope="row">{{ 'Profiled sample' if data.meta.mode == 'sample' else 'Profiled rows' }}</th><td>{{ data.meta.sampled_rows | num }}</td></tr>
+        <tr><th scope="row">Columns</th><td>{{ data.schema | length }}</td></tr>
+        <tr><th scope="row">Generated</th><td>{{ data.meta.generated_at }}</td></tr>
       </table>
       {% if data.notes %}
         <div class="alerts">
@@ -103,8 +92,7 @@
         </div>
       {% endif %}
       {% if data.overview_chart_html %}
-        {{ data.overview_chart_html | safe }}
-        {{ chart_fallback(overview_table) }}
+        {{ chart_figure(data.overview_chart_html, "Null rate by column", overview_table) }}
       {% endif %}
     </div>
   </section>
@@ -158,7 +146,7 @@
   {% if data.correlation_chart_html %}
   <section id="correlation">
     <h2>Numeric correlation</h2>
-    <div class="card">{{ data.correlation_chart_html | safe }}{{ chart_fallback(correlation_table) }}</div>
+    <div class="card">{{ chart_figure(data.correlation_chart_html, "Correlation between numeric columns", correlation_table) }}</div>
   </section>
   {% endif %}
 
@@ -167,8 +155,7 @@
     <h2>Languages detected</h2>
     <div class="card">
       <p class="muted">Per-string language detection across text columns (sampled).</p>
-      {{ data.language_chart_html | safe }}
-      {{ chart_fallback(language_table) }}
+      {{ chart_figure(data.language_chart_html, "Languages detected", language_table) }}
     </div>
   </section>
   {% endif %}
@@ -193,8 +180,7 @@
         {% endfor %}
       </div>
       {% if charts[r.column] %}
-        {{ charts[r.column] | safe }}
-        {{ chart_fallback(chart_tables.get(r.column)) }}
+        {{ chart_figure(charts[r.column], "Chart for " ~ r.column, chart_tables.get(r.column)) }}
       {% endif %}
       {% if r.kind == 'text' and r.extras.get('sample') %}
         <details>
