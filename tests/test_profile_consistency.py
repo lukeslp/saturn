@@ -150,3 +150,36 @@ def test_word_counts_split_on_any_whitespace_in_both_paths(rows: list[str]):
     assert full.stats["word_mean"] == expected
     assert sampled.stats["word_mean"] == expected
     assert full.extras["word_histogram"]["counts"] == sampled.extras["word_histogram"]["counts"]
+
+
+def _allcaps(rows: list[str]):
+    result = profile_dataframe(pl.DataFrame({"t": rows}), {"t": "text"})[0]
+    return result.stats["allcaps_rate"], {alert.code for alert in result.alerts}
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        ["日本語です", "你好世界", "カタカナ"],
+        ["مرحبا بالعالم", "שלום עולם", "नमस्ते दुनिया"],
+        ["12345", "2026-12-27", "+1 (555) 010-0000"],
+    ],
+)
+def test_text_without_case_is_not_all_caps(rows: list[str]):
+    rate, codes = _allcaps(rows)
+
+    assert rate == 0.0
+    assert "allcaps" not in codes
+
+
+@pytest.mark.parametrize("row", ["LOUD NOISES", "МОСКВА", "ΑΘΗΝΑ", "東京 TOKYO", "ROOM 101"])
+def test_uppercase_text_in_cased_scripts_is_still_all_caps(row: str):
+    rate, _ = _allcaps([row] * 4)
+
+    assert rate == 1.0
+
+
+def test_mixed_column_counts_only_the_shouted_rows():
+    rate, _ = _allcaps(["HELLO THERE", "hello there", "日本語です", "Hello"])
+
+    assert rate == 0.25

@@ -373,11 +373,16 @@ def _profile_text_series(
     emoji_rows = int(clean.str.contains(_EMOJI_RE).sum()) if total_non_null else 0
     url_rows = int(clean.str.contains(_URL_RE).sum()) if total_non_null else 0
     one_word_rows = int((words_per_row <= 1).sum())
-    # all-caps: row is uppercase and has at least 3 chars (skip "A", "OK")
+    # all-caps: at least 3 chars (skip "A", "OK"), equal to its uppercase form,
+    # and containing a letter that has case. Without the last test every
+    # Japanese, Chinese, Arabic or digits-only row counts as shouting.
     long_enough = clean.filter(lengths >= 3)
-    allcaps_rows = int(
-        (long_enough == long_enough.str.to_uppercase()).sum()
-    ) if long_enough.len() else 0
+    if long_enough.len():
+        upper = long_enough.str.to_uppercase()
+        has_case = upper != long_enough.str.to_lowercase()
+        allcaps_rows = int(((long_enough == upper) & has_case).sum())
+    else:
+        allcaps_rows = 0
     # boilerplate prefix: case-insensitive starts-with any known opener
     lowered_prefix = clean.str.to_lowercase().str.slice(0, 32)
     boilerplate_rows = 0
