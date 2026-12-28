@@ -1,0 +1,102 @@
+"""Files that are slightly wrong: ragged rows, late keys, other encodings, no bytes."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from saturn.ingestion import FileAdapter, reservoir_sample
+
+
+def _sampled(path: Path, n: int = 100_000) -> tuple[FileAdapter, list[dict]]:
+    adapter = FileAdapter(path)
+    records, _ = reservoir_sample(adapter.iter_batches(batch_size=1_000), n=n)
+    return adapter, records
+
+
+def test_ragged_csv_keeps_header_columns(tmp_path: Path):
+    path = tmp_path / "ragged.csv"
+    path.write_text("a,b\n1,2\n3,4,5\n6\n", encoding="utf-8")
+
+    adapter = FileAdapter(path)
+    frame = adapter.load_dataframe()
+
+    assert frame.columns == ["a", "b"]
+    assert frame["a"].to_list() == [1, 3, 6]
+    assert frame["b"].to_list() == [2, 4, None]
+    assert len(adapter.warnings) == 1
+    assert "extra fields were dropped" in adapter.warnings[0]
+
+
+def test_ragged_csv_reads_the_same_table_in_sample_mode(tmp_path: Path):
+    path = tmp_path / "ragged.csv"
+    path.write_text("a,b\n1,2\n3,4,5\n6\n", encoding="utf-8")
+
+    adapter, records = _sampled(path)
+
+    assert list(adapter.schema().columns) == ["a", "b"]
+    assert records == [{"a": 1, "b": 2}, {"a": 3, "b": 4}, {"a": 6, "b": None}]
+    assert adapter.row_count() == 3
+    assert adapter.warnings
+
+
+def test_ragged_line_deep_in_a_csv_does_not_lose_rows_in_sample_mode(tmp_path: Path):
+    lines = ["a,b"] + [f"{i},{i * 2}" for i in range(6_000)]
+    lines.insert(3_500, "7,8,9")
+    path = tmp_path / "deep.csv"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    frame = FileAdapter(path).load_dataframe()
+    adapter, records = _sampled(path)
+
+    assert frame.height == 6_001
+    assert len(records) == 6_001
+    assert [r["a"] for r in records] == frame["a"].to_list()
+    assert set(adapter.schema().columns) == {"a", "b"}
+
+
+def test_well_formed_csv_reports_no_warnings(tmp_path: Path):
+    path = tmp_path / "fine.csv"
+    path.write_text("a,b\n1,2\n3,4\n", encoding="utf-8")
+
+    adapter = FileAdapter(path)
+    adapter.load_dataframe()
+    sampled, records = _sampled(path)
+
+    assert adapter.warnings == []
+    assert sampled.warnings == []
+    assert len(records) == 2
+
+
+def test_single_column_csv_with_a_comma_in_its_quoted_header(tmp_path: Path):
+    path = tmp_path / "one.csv"
+    path.write_text('"last, first"\n"Maple, A"\n"Cedar, B"\n', encoding="utf-8")
+
+    adapter, records = _sampled(path)
+
+    assert list(adapter.schema().columns) == ["last, first"]
+    assert [r["last, first"] for r in records] == ["Maple, A", "Cedar, B"]
+    assert adapter.warnings == []
+
+
+def test_cli_says_when_a_csv_was_repaired(tmp_path: Path):
+    from typer.testing import CliRunner
+
+    from saturn.cli import app
+
+    path = tmp_path / "ragged.csv"
+    path.write_text("a,b\n1,2\n3,4,5\n6\n", encoding="utf-8")
+    findings = tmp_path / "f.json"
+    result = CliRunner().invoke(
+        app,
+        ["analyze", str(path), "--out", str(tmp_path / "r.html"), "--findings", str(findings)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "extra fields were dropped" in " ".join(result.output.split())
+    payload = json.loads(findings.read_text(encoding="utf-8"))
+    assert "extra fields were dropped" in json.dumps(payload)
+    assert "extra fields were dropped" in (tmp_path / "r.html").read_text(encoding="utf-8")

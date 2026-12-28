@@ -97,6 +97,11 @@
         <tr><td>Columns</td><td>{{ data.schema | length }}</td></tr>
         <tr><td>Generated</td><td>{{ data.meta.generated_at }}</td></tr>
       </table>
+      {% if data.notes %}
+        <div class="alerts">
+          {% for note in data.notes %}<span class="alert warn">{{ note }}</span>{% endfor %}
+        </div>
+      {% endif %}
       {% if data.overview_chart_html %}
         {{ data.overview_chart_html | safe }}
         {{ chart_fallback(overview_table) }}

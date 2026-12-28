@@ -285,6 +285,10 @@ def _run(
         correlation_frame=correlation_frame,
     )
 
+    for warning in adapter.warnings:
+        console.print(f"⚠ {warning}", markup=False, style="yellow")
+        data.notes.append(warning)
+
     _print_summary(schema.columns, results, effective_count)
 
     _maybe_run_insights(
