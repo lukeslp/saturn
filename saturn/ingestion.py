@@ -432,7 +432,12 @@ class FileAdapter(SourceAdapter):
         if ext == ".parquet":
             return f"SELECT * FROM read_parquet({literal(self.path)})"
         if ext == ".csv":
-            return f"SELECT * FROM read_csv_auto({literal(self.path)})"
+            # allow_quoted_nulls=false: a quoted "" is an empty string, as in
+            # the Polars loader, not a missing value.
+            return (
+                f"SELECT * FROM read_csv_auto({literal(self.path)}, "
+                "allow_quoted_nulls=false)"
+            )
         if ext in {".jsonl", ".ndjson"}:
             # sample_size=-1: detect keys from every line, not the first 20,480.
             return (

@@ -753,11 +753,13 @@ def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
     import numpy as np
 
     strings = [str(v) if v is not None else None for v in values]
-    non_empty = [s for s in strings if s is not None and s.strip()]
+    # Only a real null is missing. An empty or whitespace-only string is a
+    # value, counted in n_empty when empty, as in the full-corpus path.
+    non_empty = [s for s in strings if s is not None]
     lengths = [len(s) for s in non_empty]
     n = len(strings)
     n_null = n - len(non_empty)
-    empty = n_null - strings.count(None)
+    empty = sum(1 for s in non_empty if s == "")
     len_mean = sum(lengths) / len(lengths) if lengths else 0.0
     skip_vocab = len_mean > _VOCAB_SKIP_AVG_LEN
     word_counts: list[int] = []
@@ -872,7 +874,7 @@ def _dict_categorical(column: str, values: Iterable[Any]) -> ProfileResult:
     n_null = 0
     for v in values:
         n += 1
-        if v is None or v == "":
+        if v is None:
             n_null += 1
             continue
         counts[v] += 1

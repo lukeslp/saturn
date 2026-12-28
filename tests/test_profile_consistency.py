@@ -93,3 +93,33 @@ def test_exact_integer_quartiles_match_numpy_on_small_values():
         assert exact["median"] == pytest.approx(np.median(arr))
         assert exact["mean"] == pytest.approx(arr.mean())
         assert exact["iqr"] == pytest.approx(q3 - q1)
+
+
+@pytest.mark.parametrize("kind", ["text", "categorical"])
+def test_empty_and_blank_strings_are_values_in_both_paths(kind: str):
+    values = ["Maple", None, " ", "", "Cedar"]
+
+    full, sampled = _both_paths(values, kind)
+
+    for result in (full, sampled):
+        assert result.n_null == 1
+        assert result.n_unique == 4
+    if kind == "text":
+        assert full.stats["n_empty"] == sampled.stats["n_empty"] == 1
+        assert full.stats["len_min"] == sampled.stats["len_min"] == 0
+        assert full.stats["len_mean"] == sampled.stats["len_mean"]
+
+
+def test_quoted_empty_string_in_a_csv_is_not_missing_in_either_mode(tmp_path: Path):
+    path = tmp_path / "empties.csv"
+    path.write_text('name\nMaple\n\n" "\n""\nCedar\n', encoding="utf-8")
+
+    full = FileAdapter(path)
+    full_result = profile_dataframe(full.load_dataframe(), full.schema().columns)[0]
+    sampled = FileAdapter(path)
+    records, seen = reservoir_sample(sampled.iter_batches(), n=10)
+    sampled_result = profile_columns(sampled.schema().columns, records)[0]
+
+    assert seen == 5
+    assert (full_result.n_null, full_result.n_unique) == (1, 4)
+    assert (sampled_result.n_null, sampled_result.n_unique) == (1, 4)
