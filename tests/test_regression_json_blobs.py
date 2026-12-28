@@ -34,19 +34,21 @@ def test_sampled_json_vocabulary_and_duplicates_are_counted_at_or_below_cutoff(l
     report, = profilers.profile_columns({"payload": "text"}, [{"payload": blob}] * 5)
 
     assert report.n_unique == 1
-    assert report.stats["n_duplicates"] == 5
+    # Surplus copies, the full-corpus definition: five identical rows have four.
+    assert report.stats["n_duplicates"] == 4
     assert report.extras["top_values"] == [(blob, 5)]
     assert dict(report.extras["top_words"])["repeated"] == 5
 
 
-def test_sampled_json_blob_cutoff_uses_mean_length_of_non_empty_values():
-    long_value = json.dumps({"body": "repeated words " + "x" * 4000})
+def test_sampled_json_blob_cutoff_uses_mean_length_of_non_null_values():
+    long_value = json.dumps({"body": "repeated words " + "x" * 8000})
     values = [long_value, "short", None, ""]
 
     report, = profilers.profile_columns({"payload": "text"}, [{"payload": v} for v in values])
 
-    assert report.n_null == 2
-    assert report.n_unique == 2
+    # The empty string is a value, as in the full-corpus path; only None is null.
+    assert report.n_null == 1
+    assert report.n_unique == 3
     assert report.extras["top_words"] == []
     assert report.extras["vocab_skipped"]
 

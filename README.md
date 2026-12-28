@@ -137,7 +137,7 @@ chart data tables. Those checks do not establish full WCAG conformance.
 - **Bounded memory.** `duplicate_counter` and vocab expansion get skipped on JSON-blob-shaped columns; near-unique columns skip value-counts that would return 400K singletons; vocab tokenisation is capped to a 20K-row subsample truncated to 500 chars per row.
 - **fastText lid.176** for language detection when the model is present. Falls back to a bounded `langdetect` sample otherwise.
 - **Two passes.** A free deterministic stats pass (always runs) and an opt-in language-model insight pass (Phase 2, shipped).
-- **Schema inference** classifies a string column as categorical if it has at most 1,000 distinct values or its distinct count is below 1% of its non-null row count. A column with 2,000 distinct values across 404,000 non-null rows qualifies under the relative threshold.
+- **Schema inference** classifies a string column as categorical if it has at most 1,000 distinct values or its distinct count is below 1% of its non-null row count. A column with 2,000 distinct values across 404,000 non-null rows qualifies under the relative threshold. That rule needs the whole column, so it applies to full-corpus runs. `--sample N` types columns from the first 200 rows (100 for a Hugging Face stream) and uses a stricter test: a string column is categorical only with at most 50 distinct values averaging under 40 characters. A column with 51 to 1,000 distinct values can therefore be categorical in a full run and text under `--sample`.
 - **Compare mode.** Diff two slices column-by-column; every delta (null drift, mean/length delta, entropy delta, top-value jaccard, language-mix jaccard) is both visible in the HTML and machine-readable in the JSON.
 
 ## Historical example

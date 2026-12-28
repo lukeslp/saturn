@@ -247,6 +247,44 @@ def _sample(df: "pl.DataFrame", n: int, seed: int) -> "pl.DataFrame":
     return df.sample(n=n, seed=seed, shuffle=True)
 
 
+# Largest magnitude at which every integer is still a distinct float64.
+_FLOAT_EXACT_INT = 2**53
+
+
+def _exact_integer_stats(values: list[int]) -> dict[str, Any]:
+    """Order statistics and mean taken from the integers themselves.
+
+    Past 2**53 neighbouring integers collapse to one float64, so the usual
+    float pass reports a minimum that is not in the column. Quartiles use the
+    same linear interpolation as the float pass. A result that is a whole
+    number stays an int so JSON does not round it.
+    """
+    from fractions import Fraction
+
+    ordered = sorted(values)
+    n = len(ordered)
+
+    def reduce(value: Fraction) -> int | float:
+        return value.numerator if value.denominator == 1 else float(value)
+
+    def quantile(p: Fraction) -> Fraction:
+        position = p * (n - 1)
+        lo = position.numerator // position.denominator
+        hi = min(lo + 1, n - 1)
+        return ordered[lo] + (ordered[hi] - ordered[lo]) * (position - lo)
+
+    q1, q3 = quantile(Fraction(1, 4)), quantile(Fraction(3, 4))
+    return {
+        "min": ordered[0],
+        "max": ordered[-1],
+        "mean": reduce(Fraction(sum(ordered), n)),
+        "median": reduce(quantile(Fraction(1, 2))),
+        "q1": reduce(q1),
+        "q3": reduce(q3),
+        "iqr": reduce(q3 - q1),
+    }
+
+
 def _profile_numeric_series(column: str, s: "pl.Series") -> ProfileResult:
     import polars as pl
 
@@ -261,6 +299,13 @@ def _profile_numeric_series(column: str, s: "pl.Series") -> ProfileResult:
 
     result.n_unique = clean.n_unique()
     result.stats, result.extras = _numeric_stats(clean.to_numpy())
+    if s.dtype.is_integer():
+        # The float cast above merges integers past 2**53. Count and order
+        # them as integers; only columns that large pay for the exact pass.
+        ints = s.drop_nulls()
+        result.n_unique = ints.n_unique()
+        if max(abs(int(ints.min())), abs(int(ints.max()))) > _FLOAT_EXACT_INT:
+            result.stats.update(_exact_integer_stats(ints.to_list()))
 
     _emit_common_alerts(result)
     return result
@@ -318,8 +363,9 @@ def _profile_text_series(
 
     # --- caption/description quality signals (generic + alt-text-flavoured)
 
-    # word-count estimate (avoid regex on huge blobs; whitespace split is O(n) and fast)
-    words_per_row = clean.str.split(" ").list.len()
+    # A word is a run of non-whitespace, as in the sample path. Splitting on a
+    # single space counted "a  b" as three words and "a\tb" as one.
+    words_per_row = clean.str.count_matches(r"\S+")
     words_np = words_per_row.drop_nulls().cast(pl.Int64).to_numpy()
 
     # caption-quality signals — all vectorised, all optional in the template
@@ -327,11 +373,16 @@ def _profile_text_series(
     emoji_rows = int(clean.str.contains(_EMOJI_RE).sum()) if total_non_null else 0
     url_rows = int(clean.str.contains(_URL_RE).sum()) if total_non_null else 0
     one_word_rows = int((words_per_row <= 1).sum())
-    # all-caps: row is uppercase and has at least 3 chars (skip "A", "OK")
+    # all-caps: at least 3 chars (skip "A", "OK"), equal to its uppercase form,
+    # and containing a letter that has case. Without the last test every
+    # Japanese, Chinese, Arabic or digits-only row counts as shouting.
     long_enough = clean.filter(lengths >= 3)
-    allcaps_rows = int(
-        (long_enough == long_enough.str.to_uppercase()).sum()
-    ) if long_enough.len() else 0
+    if long_enough.len():
+        upper = long_enough.str.to_uppercase()
+        has_case = upper != long_enough.str.to_lowercase()
+        allcaps_rows = int(((long_enough == upper) & has_case).sum())
+    else:
+        allcaps_rows = 0
     # boilerplate prefix: case-insensitive starts-with any known opener
     lowered_prefix = clean.str.to_lowercase().str.slice(0, 32)
     boilerplate_rows = 0
@@ -666,6 +717,7 @@ def _dict_numeric(column: str, values: Iterable[Any]) -> ProfileResult:
     import numpy as np
 
     arr_all: list[float] = []
+    ints: list[int] = []
     n = 0
     n_null = 0
     for v in values:
@@ -673,6 +725,8 @@ def _dict_numeric(column: str, values: Iterable[Any]) -> ProfileResult:
         if v is None:
             n_null += 1
             continue
+        if isinstance(v, int) and not isinstance(v, bool):
+            ints.append(v)
         try:
             numeric = float(v)
         except (TypeError, ValueError, OverflowError):
@@ -691,6 +745,11 @@ def _dict_numeric(column: str, values: Iterable[Any]) -> ProfileResult:
     a = np.asarray(arr_all, dtype=float)
     result.n_unique = int(np.unique(a).size)
     result.stats, result.extras = _numeric_stats(a)
+    if len(ints) == len(arr_all):
+        # Same rule as the full-corpus path: integers are counted as integers.
+        result.n_unique = len(set(ints))
+        if max(abs(min(ints)), abs(max(ints))) > _FLOAT_EXACT_INT:
+            result.stats.update(_exact_integer_stats(ints))
 
     _emit_common_alerts(result)
     return result
@@ -700,11 +759,13 @@ def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
     import numpy as np
 
     strings = [str(v) if v is not None else None for v in values]
-    non_empty = [s for s in strings if s is not None and s.strip()]
+    # Only a real null is missing. An empty or whitespace-only string is a
+    # value, counted in n_empty when empty, as in the full-corpus path.
+    non_empty = [s for s in strings if s is not None]
     lengths = [len(s) for s in non_empty]
     n = len(strings)
     n_null = n - len(non_empty)
-    empty = n_null - strings.count(None)
+    empty = sum(1 for s in non_empty if s == "")
     len_mean = sum(lengths) / len(lengths) if lengths else 0.0
     skip_vocab = len_mean > _VOCAB_SKIP_AVG_LEN
     word_counts: list[int] = []
@@ -755,11 +816,12 @@ def _dict_text(column: str, values: Iterable[Any]) -> ProfileResult:
         # As in full-corpus mode, keep duplicate statistics without a Python counter.
         counts = _sorted_value_counts(pl.Series(non_empty))
         n_unique = counts.height
-        dup_total = counts.filter(pl.col("count") > 1)["count"].sum()
+        dup_total = len(non_empty) - n_unique
         top_values = list(counts.head(10).iter_rows())
     else:
         n_unique = len(duplicate_counter)
-        dup_total = sum(c for c in duplicate_counter.values() if c > 1)
+        # Surplus copies, as in the full-corpus path: "a, a, a, b" has two.
+        dup_total = len(non_empty) - n_unique
         top_values = _top_counts(duplicate_counter, 10)
     top_words = _top_counts(vocab, _TOP_WORDS_K)
 
@@ -819,7 +881,7 @@ def _dict_categorical(column: str, values: Iterable[Any]) -> ProfileResult:
     n_null = 0
     for v in values:
         n += 1
-        if v is None or v == "":
+        if v is None:
             n_null += 1
             continue
         counts[v] += 1

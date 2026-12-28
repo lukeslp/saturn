@@ -148,6 +148,15 @@ def _resolve_llm_request(app, form, *, allow_no_llm: bool = True) -> tuple[str |
     return provider, api_key
 
 
+_STATIC_REPORT_CSP = (
+    "sandbox allow-scripts; default-src 'none'; "
+    "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "img-src data:; connect-src 'none'; frame-src 'none'; "
+    "font-src 'none'; media-src 'none'; object-src 'none'; "
+    "form-action 'none'; base-uri 'none'"
+)
+
+
 def create_app(
     *,
     findings_dir: Path,
@@ -159,6 +168,8 @@ def create_app(
         template_folder=str(Path(__file__).parent / "templates"),
         static_folder=str(Path(__file__).parent / "static"),
     )
+    # Flask only autoescapes names ending in .html/.xml; these end in .html.j2.
+    app.jinja_env.autoescape = True
     app.jinja_env.globals["saturn_version"] = __version__
     app.config["SATURN_FINDINGS_DIR"] = Path(findings_dir)
     configured_archive = legacy_archive_dir or os.environ.get("SATURN_LEGACY_ARCHIVE_DIR")
@@ -388,19 +399,17 @@ def create_app(
             )
             # Historical reports are preserved verbatim. Sandbox them so any
             # legacy active content cannot inherit the viewer's origin powers.
-            response.headers["Content-Security-Policy"] = (
-                "sandbox allow-scripts; default-src 'none'; "
-                "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-                "img-src data:; connect-src 'none'; frame-src 'none'; "
-                "font-src 'none'; media-src 'none'; object-src 'none'; "
-                "form-action 'none'; base-uri 'none'"
-            )
+            response.headers["Content-Security-Policy"] = _STATIC_REPORT_CSP
             return response
         html_path = json_path.with_suffix(".html")
         if not html_path.is_file():
             abort(404)
-        return send_file(html_path, mimetype="text/html",
-                         as_attachment=False, download_name=f"{id}.html")
+        response = send_file(html_path, mimetype="text/html",
+                             as_attachment=False, download_name=f"{id}.html")
+        # A report on disk may predate output escaping, and it embeds values
+        # from the analysed file. Keep it out of the viewer's origin.
+        response.headers["Content-Security-Policy"] = _STATIC_REPORT_CSP
+        return response
 
     @app.get("/styleguide")
     def styleguide():

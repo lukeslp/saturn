@@ -1,3 +1,4 @@
+{%- from "_charts.html.j2" import chart_figure -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -20,6 +21,12 @@
   section { margin: 2rem 0; }
   section h2 { margin-bottom: .25rem; font-size: 1.25rem; letter-spacing: -.01em; }
   section h3 { margin-top: 1.5rem; margin-bottom: .25rem; font-size: 1.05rem; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  figure.chart { margin: .75rem 0 0; }
+  details.chart-fallback { margin: .5rem 0 0; }
+  details.chart-fallback > summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
+  details.chart-fallback table { border-collapse: collapse; margin-top: .5rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
+  details.chart-fallback th, details.chart-fallback td { border: 1px solid #d7dbe0; padding: .2rem .5rem; text-align: left; }
   .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 1rem 1.25rem; margin: .75rem 0; background: #fff; }
   .side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: .5rem 0; }
   .side { background: var(--panel); padding: .6rem .8rem; border-radius: 6px; }
@@ -198,9 +205,10 @@
         {% endif %}
 
         {% if charts.get(col.column) %}
-          <div style="margin-top:.75rem;">
-            {{ charts[col.column] | safe }}
-          </div>
+          {{ chart_figure(
+               charts[col.column],
+               "Comparison chart for " ~ col.column ~ ": " ~ report.a.label ~ " versus " ~ report.b.label,
+               chart_tables.get(col.column)) }}
         {% endif %}
       {% endif %}
     </div>

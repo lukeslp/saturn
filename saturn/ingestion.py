@@ -39,6 +39,11 @@ class SourceAdapter(ABC):
 
     source: str
 
+    @property
+    def warnings(self) -> list[str]:
+        """Plain-language notes about repairs made while reading the source."""
+        return self.__dict__.setdefault("_warnings", [])
+
     @abstractmethod
     def schema(self) -> Schema: ...
 
@@ -103,6 +108,22 @@ def _infer_schema_from_sample(sample: list[dict[str, Any]]) -> Schema:
     return schema
 
 
+def refine_unknown_kinds(schema: Schema, sample: list[dict[str, Any]]) -> None:
+    """Type columns the schema scan saw only as nulls, using the drawn sample.
+
+    The streaming schema reads the head of a file. A column whose first value
+    comes later is all null there and would otherwise be skipped.
+    """
+    pending = [col for col, kind in schema.columns.items() if kind == "unknown"]
+    if not pending:
+        return
+    inferred = _infer_schema_from_sample(sample).columns
+    for col in pending:
+        kind = inferred.get(col, "unknown")
+        if kind != "unknown":
+            schema.columns[col] = kind
+
+
 def _ensure_frame(obj: "pl.DataFrame | pl.Series") -> "pl.DataFrame":
     """polars returns a Series for single-column arrow tables — wrap it back to a frame."""
     import polars as pl
@@ -139,7 +160,8 @@ def _schema_from_dataframe(df: "pl.DataFrame", cardinality_cap: int = 1000) -> S
             if non_null == 0:
                 schema.columns[col] = "unknown"
                 continue
-            unique = s.n_unique()
+            # n_unique counts null as a value; the cap is on real values.
+            unique = s.n_unique() - (1 if non_null < n else 0)
             unique_ratio = unique / non_null if non_null else 0
             if unique <= cardinality_cap or unique_ratio < 0.01:
                 schema.columns[col] = "categorical"
@@ -382,6 +404,9 @@ class FileAdapter(SourceAdapter):
         self._con = None
         self._df: "pl.DataFrame | None" = None
         self._sheet_names: list[str] | None = None
+        # Set when a CSV needed repairs DuckDB's streaming reader cannot make;
+        # sample mode then serves rows from the repaired frame.
+        self._serve_from_frame = False
 
     def _conn(self):
         import duckdb
@@ -407,11 +432,17 @@ class FileAdapter(SourceAdapter):
         if ext == ".parquet":
             return f"SELECT * FROM read_parquet({literal(self.path)})"
         if ext == ".csv":
-            return f"SELECT * FROM read_csv_auto({literal(self.path)})"
+            # allow_quoted_nulls=false: a quoted "" is an empty string, as in
+            # the Polars loader, not a missing value.
+            return (
+                f"SELECT * FROM read_csv_auto({literal(self.path)}, "
+                "allow_quoted_nulls=false)"
+            )
         if ext in {".jsonl", ".ndjson"}:
+            # sample_size=-1: detect keys from every line, not the first 20,480.
             return (
                 f"SELECT * FROM read_json_auto({literal(self.path)}, "
-                "format='newline_delimited', union_by_name=true)"
+                "format='newline_delimited', union_by_name=true, sample_size=-1)"
             )
         if ext == ".json":
             # union_by_name lets DuckDB read arrays whose objects carry
@@ -559,9 +590,22 @@ class FileAdapter(SourceAdapter):
         frame = frame.astype(object).where(frame.notna(), None)
         return frame.to_dict("records")
 
+    def _require_content(self) -> None:
+        """A zero-byte file is an error, not a dataset with one invented column."""
+        if self.path.is_file() and self.path.stat().st_size == 0:
+            raise ValueError(f"{self.path.name} is empty (0 bytes); there is nothing to profile")
+
+    def _sniffed_one_field_per_line(self, rows: list[dict[str, Any]]) -> bool:
+        """DuckDB read a comma-separated header as a single column name."""
+        if self.path.suffix.lower() != ".csv" or not rows:
+            return False
+        columns = list(rows[0])
+        return len(columns) == 1 and "," in str(columns[0])
+
     def schema(self) -> Schema:
         if self._schema is not None:
             return self._schema
+        self._require_content()
         if self.path.suffix.lower() in self._POLARS_DIRECT or self.path.suffix.lower() == ".geojson":
             # No cheap streaming schema for these — load fully and infer.
             self.load_dataframe()
@@ -569,6 +613,8 @@ class FileAdapter(SourceAdapter):
         con = self._conn()
         try:
             sample_rows = self._duckdb_records(con.execute(f"{self._scan_sql()} LIMIT 200").fetch_df())
+            if self._sniffed_one_field_per_line(sample_rows):
+                raise ValueError("delimiter was not detected")
             self._schema = _infer_schema_from_sample(sample_rows)
             return self._schema
         except Exception:
@@ -578,11 +624,69 @@ class FileAdapter(SourceAdapter):
             self.load_dataframe()
             return self._schema
 
+    def _read_csv(self) -> "pl.DataFrame":
+        """Read a CSV, repairing the two faults that otherwise misread it.
+
+        Rows with more fields than the header: Polars refuses the file, and
+        DuckDB's sniffer then settles on a dialect where every line is one
+        field, which profiles a different table without complaint. Keep the
+        header's columns instead and drop the surplus fields.
+
+        Bytes that are not UTF-8: both readers stop. Decode as Windows-1252,
+        the usual source of such files, or as Latin-1 when a byte has no
+        Windows-1252 meaning. A UTF-8 file never reaches that branch.
+
+        Every repair is recorded in `warnings`.
+        """
+        import polars as pl
+
+        options: dict[str, Any] = {}
+        for _ in range(3):
+            try:
+                df = pl.read_csv(self.path, infer_schema_length=5_000, **options)
+                break
+            except pl.exceptions.ComputeError as exc:
+                message = str(exc)
+                if "more fields than defined" in message and "truncate_ragged_lines" not in options:
+                    options["truncate_ragged_lines"] = True
+                elif "utf-8" in message.lower() and "encoding" not in options:
+                    options["encoding"] = self._legacy_encoding()
+                else:
+                    raise
+        if not options:
+            return df
+        self._serve_from_frame = True
+        if "encoding" in options:
+            name = {"cp1252": "Windows-1252", "latin-1": "Latin-1"}[options["encoding"]]
+            self.warnings.append(
+                f"{self.path.name} is not UTF-8; it was read as {name}. "
+                "Check accented characters if the file uses another encoding."
+            )
+        if "truncate_ragged_lines" in options:
+            self.warnings.append(
+                f"{self.path.name} has rows with more fields than its {df.width} header "
+                "columns; the extra fields were dropped."
+            )
+        return df
+
+    def _legacy_encoding(self) -> str:
+        try:
+            self.path.read_bytes().decode("cp1252")
+        except UnicodeDecodeError:
+            return "latin-1"
+        return "cp1252"
+
+    def _frame_batches(self, batch_size: int) -> Iterator[list[dict[str, Any]]]:
+        records = self.load_dataframe().to_dicts()
+        for i in range(0, len(records), batch_size):
+            yield records[i : i + batch_size]
+
     def load_dataframe(self) -> "pl.DataFrame":
         import polars as pl
 
         if self._df is not None:
             return self._df
+        self._require_content()
 
         ext = self.path.suffix.lower()
         if ext in self._POLARS_DIRECT:
@@ -598,9 +702,12 @@ class FileAdapter(SourceAdapter):
                 if ext == ".parquet":
                     df = pl.read_parquet(self.path)
                 elif ext == ".csv":
-                    df = pl.read_csv(self.path, infer_schema_length=5_000)
+                    df = self._read_csv()
                 elif ext in {".jsonl", ".ndjson"}:
-                    df = pl.read_ndjson(self.path)
+                    # Scan every line for keys, as the JSON-array reader below
+                    # does. The default looks at 100 rows and silently drops a
+                    # column that first appears after them.
+                    df = pl.read_ndjson(self.path, infer_schema_length=None)
                 elif ext == ".json":
                     # infer_schema_length=None scans the whole array so a late
                     # record with an extra key doesn't break inference.
@@ -640,29 +747,50 @@ class FileAdapter(SourceAdapter):
         return df
 
     def iter_batches(self, batch_size: int = 10_000) -> Iterator[list[dict[str, Any]]]:
+        self._require_content()
         if self.path.suffix.lower() in self._POLARS_DIRECT or self.path.suffix.lower() == ".geojson":
             # Eagerly-loaded formats: chunk the cached dict list.
-            records = self.load_dataframe().to_dicts()
-            for i in range(0, len(records), batch_size):
-                yield records[i : i + batch_size]
+            yield from self._frame_batches(batch_size)
             return
 
         import duckdb
 
-        con = self._conn()
-        cursor = con.execute(self._scan_sql())
-        while True:
-            try:
-                df = cursor.fetch_df_chunk(vectors_per_chunk=max(1, batch_size // 2048))
-            except duckdb.InvalidInputException:
-                break
-            if df is None or df.empty:
-                break
-            yield self._duckdb_records(df)
+        is_csv = self.path.suffix.lower() == ".csv"
+        if is_csv:
+            self.schema()  # runs the checks that decide whether DuckDB may stream it
+        if self._serve_from_frame:
+            yield from self._frame_batches(batch_size)
+            return
+
+        yielded = 0
+        try:
+            cursor = self._conn().execute(self._scan_sql())
+            while True:
+                try:
+                    df = cursor.fetch_df_chunk(vectors_per_chunk=max(1, batch_size // 2048))
+                except duckdb.InvalidInputException as exc:
+                    if is_csv and "CSV Error" in str(exc):
+                        raise
+                    break
+                if df is None or df.empty:
+                    break
+                records = self._duckdb_records(df)
+                yielded += len(records)
+                yield records
+        except duckdb.Error:
+            if not is_csv:
+                raise
+            # A malformed line past the sniffed sample. Both readers agree on
+            # the rows before it, so resume from the repaired frame.
+            records = self.load_dataframe().to_dicts()[yielded:]
+            for i in range(0, len(records), batch_size):
+                yield records[i : i + batch_size]
 
     def row_count(self) -> int | None:
         if self._row_count is not None:
             return self._row_count
+        if self._serve_from_frame:
+            return self.load_dataframe().height
         try:
             con = self._conn()
             result = con.execute(f"SELECT COUNT(*) FROM ({self._scan_sql()})").fetchone()

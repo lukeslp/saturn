@@ -1,0 +1,24 @@
+{#- Shared by report.html.j2 and compare.html.j2. -#}
+{%- macro chart_fallback(table) -%}
+{% if table %}
+  <details class="chart-fallback">
+    <summary>Show data table</summary>
+    <table>
+      <caption class="visually-hidden">{{ table.caption }}</caption>
+      <thead><tr>{% for h in table.headers %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in table.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+      </tbody>
+    </table>
+  </details>
+{% endif %}
+{%- endmacro -%}
+
+{#- A chart with a name a screen reader announces, and its numbers as a table. -#}
+{%- macro chart_figure(chart_html, name, table) -%}
+  <figure class="chart">
+    <figcaption class="visually-hidden">{{ name }}</figcaption>
+    {{ chart_html | safe }}
+    {{ chart_fallback(table) }}
+  </figure>
+{%- endmacro -%}
