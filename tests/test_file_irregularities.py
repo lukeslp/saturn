@@ -171,3 +171,43 @@ def test_jsonl_keeps_a_column_that_first_appears_late(tmp_path: Path, first_row:
     schema = adapter.schema()
     refine_unknown_kinds(schema, records)
     assert schema.columns["late"] == "categorical"
+
+
+@pytest.mark.parametrize("name", ["empty.csv", "empty.jsonl", "empty.json", "empty.tsv"])
+def test_zero_byte_file_is_rejected(tmp_path: Path, name: str):
+    path = tmp_path / name
+    path.write_bytes(b"")
+
+    with pytest.raises(ValueError, match="empty"):
+        FileAdapter(path).load_dataframe()
+    with pytest.raises(ValueError, match="empty"):
+        FileAdapter(path).schema()
+    with pytest.raises(ValueError, match="empty"):
+        list(FileAdapter(path).iter_batches())
+
+
+def test_header_only_csv_is_still_a_dataset(tmp_path: Path):
+    path = tmp_path / "header.csv"
+    path.write_text("a,b\n", encoding="utf-8")
+
+    frame = FileAdapter(path).load_dataframe()
+
+    assert frame.columns == ["a", "b"]
+    assert frame.height == 0
+
+
+def test_cli_exits_nonzero_on_an_empty_file(tmp_path: Path):
+    from typer.testing import CliRunner
+
+    from saturn.cli import app
+
+    path = tmp_path / "empty.csv"
+    path.write_bytes(b"")
+    findings = tmp_path / "f.json"
+    result = CliRunner().invoke(
+        app,
+        ["analyze", str(path), "--out", str(tmp_path / "r.html"), "--findings", str(findings)],
+    )
+
+    assert result.exit_code != 0
+    assert not findings.exists()

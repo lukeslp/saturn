@@ -584,6 +584,11 @@ class FileAdapter(SourceAdapter):
         frame = frame.astype(object).where(frame.notna(), None)
         return frame.to_dict("records")
 
+    def _require_content(self) -> None:
+        """A zero-byte file is an error, not a dataset with one invented column."""
+        if self.path.is_file() and self.path.stat().st_size == 0:
+            raise ValueError(f"{self.path.name} is empty (0 bytes); there is nothing to profile")
+
     def _sniffed_one_field_per_line(self, rows: list[dict[str, Any]]) -> bool:
         """DuckDB read a comma-separated header as a single column name."""
         if self.path.suffix.lower() != ".csv" or not rows:
@@ -594,6 +599,7 @@ class FileAdapter(SourceAdapter):
     def schema(self) -> Schema:
         if self._schema is not None:
             return self._schema
+        self._require_content()
         if self.path.suffix.lower() in self._POLARS_DIRECT or self.path.suffix.lower() == ".geojson":
             # No cheap streaming schema for these — load fully and infer.
             self.load_dataframe()
@@ -674,6 +680,7 @@ class FileAdapter(SourceAdapter):
 
         if self._df is not None:
             return self._df
+        self._require_content()
 
         ext = self.path.suffix.lower()
         if ext in self._POLARS_DIRECT:
@@ -734,6 +741,7 @@ class FileAdapter(SourceAdapter):
         return df
 
     def iter_batches(self, batch_size: int = 10_000) -> Iterator[list[dict[str, Any]]]:
+        self._require_content()
         if self.path.suffix.lower() in self._POLARS_DIRECT or self.path.suffix.lower() == ".geojson":
             # Eagerly-loaded formats: chunk the cached dict list.
             yield from self._frame_batches(batch_size)
