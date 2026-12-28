@@ -183,3 +183,25 @@ def test_mixed_column_counts_only_the_shouted_rows():
     rate, _ = _allcaps(["HELLO THERE", "hello there", "日本語です", "Hello"])
 
     assert rate == 0.25
+
+
+def test_sample_schema_keeps_free_text_as_text(tmp_path: Path):
+    """The head-of-file schema must not adopt the full-corpus cardinality rule.
+
+    With only 200 rows in view every string column has at most 200 distinct
+    values, so "at most 1,000 distinct" would type all free text categorical.
+    """
+    path = tmp_path / "captions.csv"
+    lines = [f"A photograph of scene number {i} with a long descriptive caption" for i in range(5_000)]
+    path.write_text("caption\n" + "\n".join(lines) + "\n", encoding="utf-8")
+
+    assert FileAdapter(path).schema().columns["caption"] == "text"
+
+
+def test_sample_schema_types_short_repeated_strings_as_categorical(tmp_path: Path):
+    path = tmp_path / "cities.csv"
+    path.write_text(
+        "city\n" + "\n".join(f"city{i % 40}" for i in range(5_000)) + "\n", encoding="utf-8"
+    )
+
+    assert FileAdapter(path).schema().columns["city"] == "categorical"
