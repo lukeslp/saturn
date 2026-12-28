@@ -100,3 +100,52 @@ def test_cli_says_when_a_csv_was_repaired(tmp_path: Path):
     payload = json.loads(findings.read_text(encoding="utf-8"))
     assert "extra fields were dropped" in json.dumps(payload)
     assert "extra fields were dropped" in (tmp_path / "r.html").read_text(encoding="utf-8")
+
+
+def test_latin1_and_windows_1252_csv_are_decoded(tmp_path: Path):
+    latin = tmp_path / "latin1.csv"
+    latin.write_bytes("name\nCafé\n".encode("latin-1"))
+    windows = tmp_path / "windows.csv"
+    windows.write_bytes(b"note\nit\x92s fine\n")
+
+    latin_adapter = FileAdapter(latin)
+    windows_adapter = FileAdapter(windows)
+
+    assert latin_adapter.load_dataframe()["name"].to_list() == ["Café"]
+    assert windows_adapter.load_dataframe()["note"].to_list() == ["it\u2019s fine"]
+    assert "Windows-1252" in latin_adapter.warnings[0]
+
+
+def test_bytes_outside_windows_1252_fall_back_to_latin1(tmp_path: Path):
+    path = tmp_path / "odd.csv"
+    path.write_bytes(b"name\nA\x81B\n")
+
+    adapter = FileAdapter(path)
+
+    assert adapter.load_dataframe()["name"].to_list() == ["A\x81B"]
+    assert "Latin-1" in adapter.warnings[0]
+
+
+def test_utf8_csv_is_never_reinterpreted(tmp_path: Path):
+    path = tmp_path / "utf8.csv"
+    path.write_text("name\nCafé\n日本語\n", encoding="utf-8")
+
+    adapter = FileAdapter(path)
+
+    assert adapter.load_dataframe()["name"].to_list() == ["Café", "日本語"]
+    assert adapter.warnings == []
+
+
+def test_non_utf8_csv_reads_the_same_in_sample_mode(tmp_path: Path):
+    path = tmp_path / "deep.csv"
+    rows = [f"row{i}" for i in range(6_000)]
+    rows[4_200] = "Café"
+    path.write_bytes(("name\n" + "\n".join(rows) + "\n").encode("latin-1"))
+
+    frame = FileAdapter(path).load_dataframe()
+    adapter, records = _sampled(path)
+
+    assert frame.height == 6_000
+    assert [r["name"] for r in records] == frame["name"].to_list()
+    assert records[4_200]["name"] == "Café"
+    assert adapter.warnings

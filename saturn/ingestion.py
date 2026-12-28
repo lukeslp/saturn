@@ -596,27 +596,56 @@ class FileAdapter(SourceAdapter):
             return self._schema
 
     def _read_csv(self) -> "pl.DataFrame":
-        """Read a CSV, repairing rows that carry more fields than the header.
+        """Read a CSV, repairing the two faults that otherwise misread it.
 
-        Polars refuses such a file, and DuckDB's sniffer then settles on a
-        dialect where every line is one field, which profiles a different
-        table without complaint. Keep the header's columns instead and say
-        that fields were dropped.
+        Rows with more fields than the header: Polars refuses the file, and
+        DuckDB's sniffer then settles on a dialect where every line is one
+        field, which profiles a different table without complaint. Keep the
+        header's columns instead and drop the surplus fields.
+
+        Bytes that are not UTF-8: both readers stop. Decode as Windows-1252,
+        the usual source of such files, or as Latin-1 when a byte has no
+        Windows-1252 meaning. A UTF-8 file never reaches that branch.
+
+        Every repair is recorded in `warnings`.
         """
         import polars as pl
 
-        try:
-            return pl.read_csv(self.path, infer_schema_length=5_000)
-        except pl.exceptions.ComputeError as exc:
-            if "more fields than defined" not in str(exc):
-                raise
-        df = pl.read_csv(self.path, infer_schema_length=5_000, truncate_ragged_lines=True)
+        options: dict[str, Any] = {}
+        for _ in range(3):
+            try:
+                df = pl.read_csv(self.path, infer_schema_length=5_000, **options)
+                break
+            except pl.exceptions.ComputeError as exc:
+                message = str(exc)
+                if "more fields than defined" in message and "truncate_ragged_lines" not in options:
+                    options["truncate_ragged_lines"] = True
+                elif "utf-8" in message.lower() and "encoding" not in options:
+                    options["encoding"] = self._legacy_encoding()
+                else:
+                    raise
+        if not options:
+            return df
         self._serve_from_frame = True
-        self.warnings.append(
-            f"{self.path.name} has rows with more fields than its {df.width} header "
-            "columns; the extra fields were dropped."
-        )
+        if "encoding" in options:
+            name = {"cp1252": "Windows-1252", "latin-1": "Latin-1"}[options["encoding"]]
+            self.warnings.append(
+                f"{self.path.name} is not UTF-8; it was read as {name}. "
+                "Check accented characters if the file uses another encoding."
+            )
+        if "truncate_ragged_lines" in options:
+            self.warnings.append(
+                f"{self.path.name} has rows with more fields than its {df.width} header "
+                "columns; the extra fields were dropped."
+            )
         return df
+
+    def _legacy_encoding(self) -> str:
+        try:
+            self.path.read_bytes().decode("cp1252")
+        except UnicodeDecodeError:
+            return "latin-1"
+        return "cp1252"
 
     def _frame_batches(self, batch_size: int) -> Iterator[list[dict[str, Any]]]:
         records = self.load_dataframe().to_dicts()
